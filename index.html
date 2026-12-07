@@ -15,6 +15,10 @@
   <header class="app-header">
     <img src="favicon.svg" alt="" width="34" height="34">
     <h1>Correspondence Database Interface</h1>
+    <div id="header-actions" class="header-actions" hidden>
+      <button id="reload-button" class="btn-header" type="button" aria-label="Reload data">Reload</button>
+      <button id="logout-button" class="btn-header" type="button">Sign out</button>
+    </div>
   </header>
 
   <main>
@@ -31,122 +35,22 @@
       </form>
     </section>
 
-    <section id="app-view" class="card" hidden>
-      <h2>Connected</h2>
-      <p class="muted"><span class="status-ok">Signed in</span> as <span id="signed-in-as"></span>. Row counts per table:</p>
-      <ul id="count-list" class="count-list"></ul>
-      <p id="count-note" class="muted" hidden></p>
-      <button id="logout-button" class="btn-quiet" type="button">Sign out</button>
-    </section>
+    <div id="app-view" hidden>
+      <div id="view"></div>
+    </div>
 
     <p id="boot-error" class="error" role="alert" hidden></p>
   </main>
+
+  <nav id="tabbar" class="tabbar" aria-label="Main" hidden>
+    <a href="#/search" data-tab="search"><span class="glyph" aria-hidden="true">✦</span>Search</a>
+    <a href="#/browse" data-tab="browse"><span class="glyph" aria-hidden="true">❖</span>Browse</a>
+    <a href="#/gaps" data-tab="gaps"><span class="glyph" aria-hidden="true">◈</span>Gaps</a>
+  </nav>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script>
-(function () {
-  var TABLES = ['types', 'relations', 'type_relations', 'sources', 'items',
-                'aliases', 'links', 'festival_dates'];
-
-  var loginView = document.getElementById('login-view');
-  var appView = document.getElementById('app-view');
-  var bootError = document.getElementById('boot-error');
-  var loginForm = document.getElementById('login-form');
-  var loginButton = document.getElementById('login-button');
-  var loginError = document.getElementById('login-error');
-  var countList = document.getElementById('count-list');
-  var countNote = document.getElementById('count-note');
-
-  if (!window.supabase || !window.EDITOR_CONFIG) {
-    bootError.textContent = 'Could not load the Supabase library or config.js. Check your connection and reload.';
-    bootError.hidden = false;
-    return;
-  }
-
-  var client = window.supabase.createClient(
-    window.EDITOR_CONFIG.supabaseUrl,
-    window.EDITOR_CONFIG.supabaseKey,
-    { auth: { persistSession: true, autoRefreshToken: true } }
-  );
-
-  function showLogin() {
-    appView.hidden = true;
-    loginView.hidden = false;
-  }
-
-  function showApp(session) {
-    loginView.hidden = true;
-    appView.hidden = false;
-    document.getElementById('signed-in-as').textContent = session.user.email;
-    loadCounts();
-  }
-
-  async function loadCounts() {
-    countList.innerHTML = '';
-    countNote.hidden = true;
-    var allZero = true;
-    for (var i = 0; i < TABLES.length; i++) {
-      var table = TABLES[i];
-      var li = document.createElement('li');
-      var label = document.createElement('span');
-      var value = document.createElement('span');
-      label.textContent = table;
-      value.className = 'n';
-      try {
-        var res = await client.from(table).select('*', { count: 'exact', head: true });
-        if (res.error) throw res.error;
-        value.textContent = String(res.count);
-        if (res.count > 0) allZero = false;
-      } catch (err) {
-        value.textContent = 'error';
-        value.className = 'n bad';
-        value.title = err.message || '';
-      }
-      li.appendChild(label);
-      li.appendChild(value);
-      countList.appendChild(li);
-    }
-    if (allZero) {
-      countNote.textContent = 'Every table shows 0 or an error. If your data should be there, the owner-only policies may not match this account.';
-      countNote.hidden = false;
-    }
-  }
-
-  loginForm.addEventListener('submit', async function (e) {
-    e.preventDefault();
-    loginError.hidden = true;
-    loginButton.disabled = true;
-    loginButton.textContent = 'Signing in...';
-    var res = await client.auth.signInWithPassword({
-      email: document.getElementById('email').value.trim(),
-      password: document.getElementById('password').value
-    });
-    loginButton.disabled = false;
-    loginButton.textContent = 'Sign in';
-    if (res.error) {
-      loginError.textContent = res.error.message === 'Invalid login credentials'
-        ? 'That email and password do not match.'
-        : res.error.message;
-      loginError.hidden = false;
-      return;
-    }
-    loginForm.reset();
-  });
-
-  document.getElementById('logout-button').addEventListener('click', function () {
-    client.auth.signOut();
-  });
-
-  client.auth.onAuthStateChange(function (event, session) {
-    if (session) { showApp(session); } else { showLogin(); }
-  });
-
-  client.auth.getSession().then(function (res) {
-    if (res.data.session) { showApp(res.data.session); } else { showLogin(); }
-  });
-})();
-</script>
+<script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,490 @@
+(function () {
+  'use strict';
+
+  var cfg = window.EDITOR_CONFIG;
+  var bootError = document.getElementById('boot-error');
+  if (!window.supabase || !cfg) {
+    bootError.textContent = 'Could not load the Supabase library or config.js. Check your connection and reload.';
+    bootError.hidden = false;
+    return;
+  }
+
+  var client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
+    auth: { persistSession: true, autoRefreshToken: true }
+  });
+
+  var loginView = document.getElementById('login-view');
+  var appView = document.getElementById('app-view');
+  var viewEl = document.getElementById('view');
+  var tabbar = document.getElementById('tabbar');
+  var headerActions = document.getElementById('header-actions');
+  var loginForm = document.getElementById('login-form');
+  var loginButton = document.getElementById('login-button');
+  var loginError = document.getElementById('login-error');
+
+  var S = null;
+  var loadedFor = null;
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  /* ---------- helpers ---------- */
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function norm(v) {
+    return String(v == null ? '' : v).toLowerCase().normalize('NFD')
+      .replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  function human(k) {
+    var s = String(k).replace(/_/g, ' ');
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  function byName(a, b) { return a._n < b._n ? -1 : a._n > b._n ? 1 : 0; }
+
+  function isEmpty(v) {
+    if (v == null) return true;
+    if (Array.isArray(v)) return v.length === 0;
+    return String(v).trim() === '';
+  }
+
+  function typeLabel(t) { return (t.symbol ? t.symbol + ' ' : '') + t.name; }
+  function typePlural(t) { return (t.symbol ? t.symbol + ' ' : '') + t.plural; }
+
+  function draftTag(sourceId) {
+    return sourceId && sourceId === S.draftSourceId
+      ? '<span class="tag-draft">Claude draft</span>' : '';
+  }
+
+  /* ---------- data ---------- */
+
+  async function fetchAll(table, orderCol) {
+    var out = [];
+    var size = 1000;
+    var from = 0;
+    while (true) {
+      var res = await client.from(table).select('*').order(orderCol).range(from, from + size - 1);
+      if (res.error) throw new Error(table + ': ' + res.error.message);
+      out = out.concat(res.data);
+      if (res.data.length < size) break;
+      from += size;
+    }
+    return out;
+  }
+
+  async function loadData() {
+    var r = await Promise.all([
+      fetchAll('types', 'id'), fetchAll('relations', 'id'), fetchAll('sources', 'id'),
+      fetchAll('items', 'id'), fetchAll('aliases', 'id'), fetchAll('links', 'id'),
+      fetchAll('festival_dates', 'item_id')
+    ]);
+    var d = {
+      types: r[0], relations: r[1], sources: r[2], items: r[3],
+      aliases: r[4], links: r[5], festivals: r[6],
+      typeById: {}, typeByKey: {}, relById: {}, sourceById: {}, itemById: {},
+      aliasesByItem: {}, linksByItem: {}, festivalByItem: {}, itemsByType: {},
+      draftSourceId: null
+    };
+    d.types.forEach(function (t) { d.typeById[t.id] = t; d.typeByKey[t.key] = t; d.itemsByType[t.id] = []; });
+    d.relations.forEach(function (x) { d.relById[x.id] = x; });
+    d.sources.forEach(function (s) {
+      d.sourceById[s.id] = s;
+      if (norm(s.title) === 'claude draft') d.draftSourceId = s.id;
+    });
+    d.items.forEach(function (it) {
+      it._n = norm(it.name);
+      it._sci = norm(it.scientific_name);
+      it.details = it.details || {};
+      d.itemById[it.id] = it;
+      if (d.itemsByType[it.type_id]) d.itemsByType[it.type_id].push(it);
+    });
+    d.aliases.forEach(function (a) {
+      a._n = norm(a.alias);
+      (d.aliasesByItem[a.item_id] = d.aliasesByItem[a.item_id] || []).push(a);
+    });
+    d.links.forEach(function (l) {
+      (d.linksByItem[l.from_id] = d.linksByItem[l.from_id] || []).push(l);
+      (d.linksByItem[l.to_id] = d.linksByItem[l.to_id] || []).push(l);
+    });
+    d.festivals.forEach(function (f) { d.festivalByItem[f.item_id] = f; });
+    d.types.forEach(function (t) { d.itemsByType[t.id].sort(byName); });
+    return d;
+  }
+
+  function related(id) {
+    return (S.linksByItem[id] || []).map(function (l) {
+      var rel = S.relById[l.relation_id];
+      var otherId = l.from_id === id ? l.to_id : l.from_id;
+      var label = rel.is_symmetric ? rel.label : (l.from_id === id ? rel.label : rel.reverse_label);
+      return { item: S.itemById[otherId], label: label, link: l };
+    }).filter(function (x) { return x.item; });
+  }
+
+  /* ---------- search ---------- */
+
+  function variants(q) {
+    var v = [q];
+    if (q.length > 3 && q.slice(-2) === 'es') v.push(q.slice(0, -2));
+    if (q.length > 3 && q.slice(-1) === 's') v.push(q.slice(0, -1));
+    return v;
+  }
+
+  function score(text, qs) {
+    if (!text) return 0;
+    var best = 0;
+    qs.forEach(function (q) {
+      var s = 0;
+      if (text === q) s = 100;
+      else if (text.indexOf(q) === 0) s = 80;
+      else if ((' ' + text).indexOf(' ' + q) > -1) s = 60;
+      else if (text.indexOf(q) > -1) s = 40;
+      else {
+        var words = q.split(' ');
+        if (words.length > 1 && words.every(function (w) { return text.indexOf(w) > -1; })) s = 30;
+      }
+      if (s > best) best = s;
+    });
+    return best;
+  }
+
+  function searchItems(rawQuery) {
+    var q = norm(rawQuery);
+    if (!q) return [];
+    var qs = variants(q);
+    var out = [];
+    S.items.forEach(function (it) {
+      var nameScore = score(it._n, qs);
+      var sciScore = score(it._sci, qs) * 0.8;
+      var aliasScore = 0;
+      var aliasHit = null;
+      (S.aliasesByItem[it.id] || []).forEach(function (a) {
+        var s = score(a._n, qs) * 0.95;
+        if (s > aliasScore) { aliasScore = s; aliasHit = a.alias; }
+      });
+      var total = Math.max(nameScore, sciScore, aliasScore);
+      if (total > 0) {
+        out.push({
+          item: it, score: total,
+          alias: aliasScore > nameScore && aliasScore >= sciScore ? aliasHit : null
+        });
+      }
+    });
+    out.sort(function (a, b) { return b.score - a.score || byName(a.item, b.item); });
+    return out;
+  }
+
+  /* ---------- shared renderers ---------- */
+
+  function itemRow(it, sub, showBadge) {
+    var t = S.typeById[it.type_id];
+    return '<a class="row" href="#/item/' + it.id + '">' +
+      '<span class="row-top"><span class="row-name">' + esc(it.name) + '</span>' + draftTag(it.source_id) + '</span>' +
+      '<span class="row-sub">' + (showBadge ? '<span class="badge">' + esc(typeLabel(t)) + '</span> ' : '') +
+      esc(sub || '') + '</span></a>';
+  }
+
+  function groupedLinks(id, showEmpty) {
+    var rel = related(id);
+    var html = '';
+    S.types.forEach(function (t) {
+      var list = rel.filter(function (x) { return x.item.type_id === t.id; })
+        .sort(function (a, b) { return byName(a.item, b.item); });
+      if (!list.length && !showEmpty) return;
+      html += '<section class="group"><h3>' + esc(typePlural(t)) + ' <span class="count">' + list.length + '</span></h3>';
+      if (!list.length) {
+        html += '<p class="none">None yet</p>';
+      } else {
+        list.forEach(function (x) {
+          var src = x.link.source_id && x.link.source_id !== S.draftSourceId && S.sourceById[x.link.source_id]
+            ? ' · ' + esc(S.sourceById[x.link.source_id].title) : '';
+          html += '<a class="row" href="#/item/' + x.item.id + '">' +
+            '<span class="row-top"><span class="row-name">' + esc(x.item.name) + '</span>' + draftTag(x.link.source_id) + '</span>' +
+            '<span class="row-sub">' + esc(x.label) + src + '</span></a>';
+        });
+      }
+      html += '</section>';
+    });
+    return html;
+  }
+
+  /* ---------- views ---------- */
+
+  function viewSearch(initial) {
+    viewEl.innerHTML =
+      '<div class="searchbar"><input id="q" type="search" placeholder="Search by name or alias" ' +
+      'autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search"></div>' +
+      '<div id="results"></div>';
+    var input = document.getElementById('q');
+    input.value = initial || '';
+    input.addEventListener('input', function () {
+      runSearch(input.value);
+      window.history.replaceState(null, '', '#/search/' + encodeURIComponent(input.value));
+    });
+    runSearch(input.value);
+  }
+
+  function runSearch(raw) {
+    var box = document.getElementById('results');
+    if (!norm(raw)) {
+      box.innerHTML = '<p class="muted">Search herbs, crystals, colors, intentions and more by name or alias. ' +
+        'Searching an intention shows everything linked to it. ' + S.items.length + ' items in the database.</p>';
+      return;
+    }
+    var hits = searchItems(raw);
+    if (!hits.length) {
+      box.innerHTML = '<p class="muted">No matches for "' + esc(raw.trim()) + '".</p>';
+      return;
+    }
+    var html = '';
+    var intentions = hits.filter(function (h) {
+      return S.typeById[h.item.type_id].key === 'intention' && h.score >= 60;
+    }).slice(0, 3);
+    intentions.forEach(function (h) {
+      html += '<div class="card block"><p class="eyebrow">Intention</p>' +
+        '<h2><a href="#/item/' + h.item.id + '">' + esc(h.item.name) + '</a></h2>' +
+        (h.alias ? '<p class="row-sub">matched alias: ' + esc(h.alias) + '</p>' : '') +
+        (groupedLinks(h.item.id, false) || '<p class="none">Nothing linked yet</p>') + '</div>';
+    });
+    html += '<h3 class="list-title">All matches <span class="count">' + hits.length + '</span></h3>';
+    hits.slice(0, 60).forEach(function (h) {
+      html += itemRow(h.item, h.alias ? 'matched alias: ' + h.alias : '', true);
+    });
+    if (hits.length > 60) html += '<p class="muted">Showing the first 60. Narrow the search to see the rest.</p>';
+    box.innerHTML = html;
+  }
+
+  function viewBrowse() {
+    var html = '<h2 class="page-title">Browse</h2>';
+    S.types.forEach(function (t) {
+      html += '<a class="row" href="#/type/' + encodeURIComponent(t.key) + '">' +
+        '<span class="row-top"><span class="row-name">' + esc(typePlural(t)) + '</span>' +
+        '<span class="count">' + S.itemsByType[t.id].length + '</span></span></a>';
+    });
+    viewEl.innerHTML = html;
+  }
+
+  function viewType(key) {
+    var t = S.typeByKey[key];
+    if (!t) { viewEl.innerHTML = '<p class="muted">That type was not found.</p>'; return; }
+    var list = S.itemsByType[t.id];
+    var html = '<a class="back" href="#/browse">‹ Browse</a>' +
+      '<h2 class="page-title">' + esc(typePlural(t)) + ' <span class="count">' + list.length + '</span></h2>';
+    if (!list.length) html += '<p class="none">None yet</p>';
+    list.forEach(function (it) {
+      var n = (S.linksByItem[it.id] || []).length;
+      var sub = [it.scientific_name, n + (n === 1 ? ' link' : ' links')].filter(Boolean).join(' · ');
+      html += itemRow(it, sub, false);
+    });
+    viewEl.innerHTML = html;
+  }
+
+  function fmtFestival(f) {
+    if (f.date_rule === 'calculated') return 'Calculated' + (f.rule_note ? ': ' + f.rule_note : '');
+    if (f.start_month == null) return 'No date set';
+    var s = MONTHS[f.start_month - 1] + ' ' + f.start_day;
+    if (f.end_month != null) s += ' to ' + MONTHS[f.end_month - 1] + ' ' + f.end_day;
+    return 'Fixed: ' + s + (f.rule_note ? ' (' + f.rule_note + ')' : '');
+  }
+
+  function detailRows(it, t) {
+    var rows = '';
+    var seen = {};
+    function add(name, val) {
+      seen[name] = true;
+      if (isEmpty(val)) return;
+      var text = Array.isArray(val) ? val.join(', ') : String(val);
+      var shown = esc(text);
+      if (name === 'hex' && /^#[0-9a-f]{3,8}$/i.test(text)) {
+        shown = '<span class="swatch" style="background:' + esc(text) + '"></span>' + shown;
+      }
+      rows += '<div class="detail"><span class="dl">' + esc(human(name)) + '</span><span class="dv">' + shown + '</span></div>';
+    }
+    (t.fields || []).forEach(function (f) { add(f.name, it.details[f.name]); });
+    Object.keys(it.details).forEach(function (k) { if (!seen[k]) add(k, it.details[k]); });
+    return rows;
+  }
+
+  function viewItem(id) {
+    var it = S.itemById[id];
+    if (!it) { viewEl.innerHTML = '<p class="muted">That item was not found.</p>'; return; }
+    var t = S.typeById[it.type_id];
+    var html = '<button class="back" type="button" data-back>‹ Back</button>' +
+      '<div class="card block">' +
+      '<p class="eyebrow">' + esc(typeLabel(t)) + '</p>' +
+      '<h2 class="item-name">' + esc(it.name) + ' ' + draftTag(it.source_id) + '</h2>';
+    if (it.scientific_name) html += '<p class="sci">' + esc(it.scientific_name) + '</p>';
+    if (it.description) {
+      html += '<p class="desc">' + esc(it.description) + '</p>';
+      if (it.text_origin) html += '<p class="row-sub">' + (it.text_origin === 'own' ? 'In my own words' : 'Cited text') + '</p>';
+    } else {
+      html += '<p class="none">No description yet</p>';
+    }
+    html += detailRows(it, t);
+    var f = S.festivalByItem[it.id];
+    if (f) html += '<div class="detail"><span class="dl">Date</span><span class="dv">' + esc(fmtFestival(f)) + '</span></div>';
+    var als = S.aliasesByItem[it.id] || [];
+    if (als.length) {
+      html += '<div class="detail"><span class="dl">Aliases</span><span class="dv">' +
+        als.map(function (a) { return esc(a.alias) + (a.context ? ' <span class="row-sub">(' + esc(a.context) + ')</span>' : ''); }).join(', ') +
+        '</span></div>';
+    }
+    var src = it.source_id ? S.sourceById[it.source_id] : null;
+    if (src) {
+      var title = src.url ? '<a href="' + esc(src.url) + '" target="_blank" rel="noopener noreferrer">' + esc(src.title) + '</a>' : esc(src.title);
+      html += '<div class="detail"><span class="dl">Source</span><span class="dv">' + title +
+        (src.author ? ' <span class="row-sub">by ' + esc(src.author) + '</span>' : '') + '</span></div>';
+    }
+    html += '</div>';
+    html += '<h3 class="list-title">Linked</h3>' + groupedLinks(it.id, true);
+    viewEl.innerHTML = html;
+  }
+
+  function gapChecks() {
+    var herb = S.typeByKey.herb;
+    return [
+      {
+        key: 'nodesc', title: 'No description',
+        note: 'Items with no description text.',
+        items: S.items.filter(function (it) { return isEmpty(it.description); }).sort(byName)
+      },
+      {
+        key: 'part', title: 'Herbs missing part of plant',
+        note: 'Herbs with nothing in part of plant. Salt is not a plant, so blank is fine there.',
+        items: herb ? S.itemsByType[herb.id].filter(function (it) { return isEmpty(it.details.part_of_plant); }) : []
+      },
+      {
+        key: 'draft', title: 'Still tagged "Claude draft"',
+        note: 'Items to cross-reference before treating them as your own.',
+        items: S.draftSourceId ? S.items.filter(function (it) { return it.source_id === S.draftSourceId; }).sort(byName) : []
+      }
+    ];
+  }
+
+  function viewGaps(key) {
+    var checks = gapChecks();
+    if (!key) {
+      var html = '<h2 class="page-title">Gaps</h2>';
+      checks.forEach(function (c) {
+        html += '<a class="row" href="#/gaps/' + c.key + '"><span class="row-top"><span class="row-name">' +
+          esc(c.title) + '</span><span class="count">' + c.items.length + '</span></span>' +
+          '<span class="row-sub">' + esc(c.note) + '</span></a>';
+      });
+      if (!S.draftSourceId) html += '<p class="muted">No source titled "Claude draft" was found.</p>';
+      viewEl.innerHTML = html;
+      return;
+    }
+    var check = checks.filter(function (c) { return c.key === key; })[0];
+    if (!check) { viewEl.innerHTML = '<p class="muted">That check was not found.</p>'; return; }
+    var out = '<a class="back" href="#/gaps">‹ Gaps</a><h2 class="page-title">' + esc(check.title) +
+      ' <span class="count">' + check.items.length + '</span></h2><p class="muted">' + esc(check.note) + '</p>';
+    if (key === 'draft' && S.draftSourceId) {
+      var n = S.links.filter(function (l) { return l.source_id === S.draftSourceId; }).length;
+      out += '<p class="muted">' + n + ' links are also tagged "Claude draft".</p>';
+    }
+    if (!check.items.length) out += '<p class="none">Nothing here. All clear.</p>';
+    check.items.forEach(function (it) { out += itemRow(it, '', true); });
+    viewEl.innerHTML = out;
+  }
+
+  /* ---------- routing ---------- */
+
+  function route() {
+    if (!S) return;
+    var h = window.location.hash || '#/search';
+    var parts = h.replace(/^#\/?/, '').split('/');
+    var name = parts[0] || 'search';
+    var arg = parts[1] ? decodeURIComponent(parts.slice(1).join('/')) : '';
+    var root = name === 'item' || name === 'type' ? (name === 'type' ? 'browse' : (window.__lastRoot || 'search')) : name;
+    if (name !== 'item') window.__lastRoot = root;
+
+    if (name === 'search') viewSearch(arg);
+    else if (name === 'browse') viewBrowse();
+    else if (name === 'type') viewType(arg);
+    else if (name === 'item') viewItem(parseInt(arg, 10));
+    else if (name === 'gaps') viewGaps(arg);
+    else viewSearch('');
+
+    Array.prototype.forEach.call(tabbar.querySelectorAll('a'), function (a) {
+      a.classList.toggle('active', a.getAttribute('data-tab') === root);
+    });
+    if (name !== 'search') window.scrollTo(0, 0);
+  }
+
+  window.addEventListener('hashchange', route);
+
+  viewEl.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-back]') : null;
+    if (!b) return;
+    if (window.history.length > 1) window.history.back();
+    else window.location.hash = '#/search';
+  });
+
+  /* ---------- auth and boot ---------- */
+
+  function showLogin() {
+    appView.hidden = true;
+    tabbar.hidden = true;
+    headerActions.hidden = true;
+    loginView.hidden = false;
+  }
+
+  function showApp() {
+    loginView.hidden = true;
+    appView.hidden = false;
+    tabbar.hidden = false;
+    headerActions.hidden = false;
+  }
+
+  async function start() {
+    viewEl.innerHTML = '<p class="muted">Loading your database...</p>';
+    try {
+      S = await loadData();
+      route();
+    } catch (err) {
+      S = null;
+      loadedFor = null;
+      viewEl.innerHTML = '<p class="error" role="alert">Could not load the data. ' + esc(err.message) +
+        '</p><button class="btn-quiet" type="button" id="retry">Try again</button>';
+      document.getElementById('retry').addEventListener('click', function () { onSession(window.__session); });
+    }
+  }
+
+  function onSession(session) {
+    window.__session = session;
+    if (!session) { S = null; loadedFor = null; showLogin(); return; }
+    if (loadedFor === session.user.id) return;
+    loadedFor = session.user.id;
+    showApp();
+    start();
+  }
+
+  loginForm.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    loginError.hidden = true;
+    loginButton.disabled = true;
+    loginButton.textContent = 'Signing in...';
+    var res = await client.auth.signInWithPassword({
+      email: document.getElementById('email').value.trim(),
+      password: document.getElementById('password').value
+    });
+    loginButton.disabled = false;
+    loginButton.textContent = 'Sign in';
+    if (res.error) {
+      loginError.textContent = res.error.message === 'Invalid login credentials'
+        ? 'That email and password do not match.' : res.error.message;
+      loginError.hidden = false;
+      return;
+    }
+    loginForm.reset();
+  });
+
+  document.getElementById('logout-button').addEventListener('click', function () { client.auth.signOut(); });
+  document.getElementById('reload-button').addEventListener('click', function () { start(); });
+
+  client.auth.onAuthStateChange(function (event, session) { onSession(session); });
+  client.auth.getSession().then(function (res) { onSession(res.data.session); });
+})();

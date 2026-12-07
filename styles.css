@@ -178,3 +178,199 @@ button {
 .count-list .bad { color: var(--danger); }
 
 [hidden] { display: none !important; }
+
+/* ============================================================
+   Step 2: header actions, tab bar, search, lists, item page
+   ============================================================ */
+
+.app-header h1 { flex: 1; }
+
+.header-actions { display: flex; gap: 6px; }
+
+.btn-header {
+  background: transparent;
+  color: var(--ivory);
+  border: 1px solid var(--moss-soft);
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+
+main { padding-bottom: 96px; }
+
+input[type="search"] {
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  padding: 12px;
+  border: 1px solid var(--moss-soft);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="search"]:focus { outline: 2px solid var(--lilac-deep); outline-offset: 1px; }
+
+.searchbar { margin-bottom: 16px; }
+
+.tabbar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 520px;
+  display: flex;
+  background: var(--pine);
+  padding-bottom: env(safe-area-inset-bottom);
+  z-index: 10;
+}
+
+.tabbar a {
+  flex: 1;
+  text-align: center;
+  padding: 10px 4px 9px;
+  color: var(--moss-soft);
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.tabbar a .glyph { display: block; font-size: 1.15rem; line-height: 1.2; }
+.tabbar a.active { color: var(--ivory); box-shadow: inset 0 3px 0 var(--lilac); }
+
+.page-title {
+  margin: 4px 0 12px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.7rem;
+  color: var(--pine);
+}
+
+.list-title {
+  margin: 22px 0 8px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.25rem;
+  color: var(--pine);
+}
+
+.count {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--ivory-dim);
+  color: var(--pine);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.row {
+  display: block;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+  background: #fff;
+  border: 1px solid var(--ivory-dim);
+  border-radius: 10px;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.row:active { background: var(--ivory-dim); }
+
+.row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.row-name { font-weight: 600; color: var(--pine); }
+.row-sub { display: block; margin-top: 2px; font-size: 0.82rem; color: var(--ink-soft); }
+span.row-sub { display: inline; margin-top: 0; }
+.row .row-sub { display: block; }
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--moss-soft);
+  color: var(--pine-deep);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.tag-draft {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--lilac);
+  color: #3B2A4D;
+  font-family: var(--font-body);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.none { color: var(--ink-soft); font-style: italic; font-size: 0.9rem; margin: 4px 0 10px; }
+
+.back {
+  display: inline-block;
+  margin: 0 0 10px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--teal);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.card.block { margin-bottom: 12px; }
+.card.block h2 a { color: var(--pine); text-decoration: none; }
+
+.eyebrow {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--rose-deep);
+}
+
+.item-name { font-size: 1.9rem; margin-bottom: 4px; }
+.sci { margin: 0 0 10px; font-style: italic; color: var(--ink-soft); }
+.desc { margin: 8px 0 4px; line-height: 1.55; white-space: pre-line; }
+
+.detail {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ivory-dim);
+  font-size: 0.92rem;
+}
+
+.dl { flex: 0 0 96px; color: var(--ink-soft); font-weight: 500; }
+.dv { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dv a { color: var(--teal); }
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border-radius: 3px;
+  border: 1px solid var(--shadow);
+  vertical-align: -2px;
+}
+
+.group h3 {
+  margin: 18px 0 8px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.2rem;
+  color: var(--pine);
+}
+
+.card .group:first-of-type h3 { margin-top: 10px; }
