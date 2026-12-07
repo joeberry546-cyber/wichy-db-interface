@@ -1,0 +1,180 @@
+/* ============================================================
+   Correspondence Database Interface — styles
+   Palette: pine / moss / ivory / dusty rose / teal / gold / lilac
+   Type: Cormorant Garamond (display) + Lora (body)
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap');
+
+:root {
+  --pine: #1F3B2C;
+  --pine-deep: #142A1E;
+  --moss: #7C8A5C;
+  --moss-soft: #A9B48C;
+  --ivory: #F4EEDD;
+  --ivory-dim: #E8E0C9;
+  --rose: #C98A94;
+  --rose-deep: #B06E79;
+  --teal: #2C6664;
+  --gold: #B8912F;
+  --lilac: #B7A3C7;
+  --lilac-deep: #8D78A3;
+  --ink: #2B2620;
+  --ink-soft: #52493D;
+  --danger: #8A2F3B;
+  --shadow: rgba(20, 30, 20, 0.18);
+
+  --font-display: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+  --font-body: 'Lora', Georgia, serif;
+
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--ivory);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100vh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.app-shell {
+  max-width: 520px;
+  margin: 0 auto;
+  min-height: 100vh;
+  background: var(--ivory);
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- Header ---------- */
+.app-header {
+  background: var(--pine);
+  color: var(--ivory);
+  padding: 14px 16px;
+  padding-top: calc(14px + env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.app-header img { width: 34px; height: 34px; border-radius: 8px; }
+
+.app-header h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.35rem;
+  line-height: 1.15;
+  color: var(--ivory);
+}
+
+main { padding: 20px 16px 40px; flex: 1; }
+
+/* ---------- Cards and forms ---------- */
+.card {
+  background: #fff;
+  border: 1px solid var(--ivory-dim);
+  border-radius: 12px;
+  padding: 20px 16px;
+  box-shadow: 0 1px 3px var(--shadow);
+}
+
+.card h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.6rem;
+  color: var(--pine);
+}
+
+.muted { color: var(--ink-soft); font-size: 0.92rem; margin: 0 0 16px; }
+
+label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+  margin: 14px 0 6px;
+}
+
+input[type="email"],
+input[type="password"] {
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  padding: 12px;
+  border: 1px solid var(--moss-soft);
+  border-radius: 8px;
+  background: var(--ivory);
+  color: var(--ink);
+}
+
+input:focus {
+  outline: 2px solid var(--lilac-deep);
+  outline-offset: 1px;
+}
+
+button {
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--pine);
+}
+
+.btn-primary {
+  width: 100%;
+  margin-top: 20px;
+  background: var(--pine);
+  color: var(--ivory);
+}
+
+.btn-primary:disabled { opacity: 0.6; cursor: default; }
+
+.btn-quiet {
+  background: transparent;
+  color: var(--pine);
+  margin-top: 16px;
+}
+
+.error {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #F6E3E5;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+/* ---------- Connection check ---------- */
+.status-ok { color: var(--teal); font-weight: 600; }
+
+.count-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.count-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ivory-dim);
+  font-size: 0.95rem;
+}
+
+.count-list li:last-child { border-bottom: 0; }
+.count-list .n { font-weight: 600; color: var(--pine); }
+.count-list .bad { color: var(--danger); }
+
+[hidden] { display: none !important; }
