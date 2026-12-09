@@ -312,8 +312,9 @@
     var it = S.itemById[id];
     if (!it) { viewEl.innerHTML = '<p class="muted">That item was not found.</p>'; return; }
     var t = S.typeById[it.type_id];
-    var html = '<button class="back" type="button" data-back>‹ Back</button>' +
+    var html = '<button class="back" type="button" data-back>‹ Back</button>' + flashHtml() +
       '<div class="card block">' +
+      '<a class="btn-edit" href="#/item/' + it.id + '/edit" data-edit-link="' + it.id + '">Edit</a>' +
       '<p class="eyebrow">' + esc(typeLabel(t)) + '</p>' +
       '<h2 class="item-name">' + esc(it.name) + ' ' + draftTag(it.source_id) + '</h2>';
     if (it.scientific_name) html += '<p class="sci">' + esc(it.scientific_name) + '</p>';
@@ -392,6 +393,240 @@
 
   /* ---------- routing ---------- */
 
+  /* ---------- editing an existing item ---------- */
+
+  var editSnapshot = null;
+
+  function flashHtml() {
+    if (!window.__flash) return '';
+    var m = window.__flash;
+    window.__flash = null;
+    return '<p class="status-ok" role="status">' + esc(m) + '</p>';
+  }
+
+  function detailControl(f, v) {
+    var id = 'd-' + f.name;
+    var kind = f.kind || 'text';
+    var attrs = ' id="' + id + '" data-detail="' + esc(f.name) + '" data-kind="' + esc(kind) + '"';
+    var lab = '<label for="' + id + '">' + esc(human(f.name)) + '</label>';
+    var i;
+    if (kind === 'choice') {
+      var opts = (f.options || []).slice();
+      if (!isEmpty(v) && opts.indexOf(v) < 0) opts.push(v);
+      var h = lab + '<select' + attrs + '><option value="">(none)</option>';
+      for (i = 0; i < opts.length; i++) {
+        h += '<option value="' + esc(opts[i]) + '"' + (opts[i] === v ? ' selected' : '') + '>' + esc(opts[i]) + '</option>';
+      }
+      return h + '</select>';
+    }
+    if (kind === 'multi_choice') {
+      var cur = Array.isArray(v) ? v : (isEmpty(v) ? [] : [v]);
+      var all = (f.options || []).slice();
+      cur.forEach(function (c) { if (all.indexOf(c) < 0) all.push(c); });
+      var g = '<fieldset class="checks" data-detail="' + esc(f.name) + '" data-kind="multi_choice"><legend>' + esc(human(f.name)) + '</legend>';
+      all.forEach(function (o) {
+        g += '<label class="check"><input type="checkbox" value="' + esc(o) + '"' + (cur.indexOf(o) > -1 ? ' checked' : '') + '> ' + esc(o) + '</label>';
+      });
+      return g + '</fieldset>';
+    }
+    if (kind === 'list') {
+      var txt = Array.isArray(v) ? v.join(', ') : (v == null ? '' : v);
+      return lab + '<input type="text"' + attrs + ' value="' + esc(txt) + '"><p class="hint">Separate items with commas.</p>';
+    }
+    var val = Array.isArray(v) ? v.join(', ') : (v == null ? '' : v);
+    if (f.name === 'hex' || f.name === 'symbol') {
+      return lab + '<input type="text"' + attrs + ' value="' + esc(val) + '">';
+    }
+    return lab + '<textarea rows="3"' + attrs + '>' + esc(val) + '</textarea>';
+  }
+
+  function aliasRow(a) {
+    return '<div class="alias-row"' + (a.id ? ' data-id="' + a.id + '"' : '') + '>' +
+      '<input type="text" class="al-alias" placeholder="Alias" aria-label="Alias" value="' + esc(a.alias) + '">' +
+      '<input type="text" class="al-context" placeholder="Context (optional)" aria-label="Alias context" value="' + esc(a.context) + '">' +
+      '<button type="button" class="btn-remove" data-remove-alias>Remove</button></div>';
+  }
+
+  function viewEdit(id) {
+    var it = S.itemById[id];
+    if (!it) { viewEl.innerHTML = '<p class="muted">That item was not found.</p>'; return; }
+    var t = S.typeById[it.type_id];
+    var html = '<form id="edit-form" class="card block" novalidate>' +
+      '<p class="eyebrow">Editing · ' + esc(typeLabel(t)) + '</p>' +
+      '<label for="e-name">Name</label><input type="text" id="e-name" value="' + esc(it.name) + '" required>' +
+      '<label for="e-sci">Scientific name</label><input type="text" id="e-sci" value="' + esc(it.scientific_name) + '">' +
+      '<label for="e-desc">Description</label><textarea id="e-desc" rows="7">' + esc(it.description) + '</textarea>' +
+      '<label for="e-origin">Text origin</label><select id="e-origin">' +
+      '<option value="">(not set)</option>' +
+      '<option value="own"' + (it.text_origin === 'own' ? ' selected' : '') + '>In my own words</option>' +
+      '<option value="cited"' + (it.text_origin === 'cited' ? ' selected' : '') + '>Cited text</option></select>' +
+      '<label for="e-source">Source</label><select id="e-source"><option value="">(none)</option>';
+    S.sources.slice().sort(function (a, b) { return norm(a.title) < norm(b.title) ? -1 : 1; }).forEach(function (s) {
+      html += '<option value="' + s.id + '"' + (s.id === it.source_id ? ' selected' : '') + '>' + esc(s.title) + '</option>';
+    });
+    html += '</select>';
+    if (it.source_id && it.source_id === S.draftSourceId) {
+      html += '<p class="hint">This entry is still marked as a Claude draft. Choose a different source when it becomes yours.</p>';
+    }
+    (t.fields || []).forEach(function (f) { html += detailControl(f, it.details[f.name]); });
+    html += '<h3 class="list-title">Aliases</h3><div id="alias-list">';
+    (S.aliasesByItem[id] || []).slice().sort(byName).forEach(function (a) { html += aliasRow(a); });
+    html += '</div><button type="button" class="btn-quiet" data-add-alias>+ Add alias</button>';
+    html += '<p id="edit-error" class="error" role="alert" hidden></p>' +
+      '<div class="edit-actions"><button type="submit" class="btn-primary" id="save-button">Save</button>' +
+      '<button type="button" class="btn-quiet" id="cancel-button">Cancel</button></div></form>';
+    viewEl.innerHTML = html;
+    editSnapshot = JSON.stringify(collectEdit(document.getElementById('edit-form')));
+  }
+
+  function collectEdit(form) {
+    var details = {};
+    Array.prototype.forEach.call(form.querySelectorAll('[data-detail]'), function (el) {
+      var k = el.getAttribute('data-detail');
+      var kind = el.getAttribute('data-kind');
+      if (kind === 'multi_choice') {
+        details[k] = Array.prototype.map.call(el.querySelectorAll('input:checked'), function (c) { return c.value; });
+      } else if (kind === 'list') {
+        details[k] = el.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      } else {
+        details[k] = el.value.trim();
+      }
+    });
+    var aliases = Array.prototype.map.call(form.querySelectorAll('.alias-row'), function (row) {
+      return {
+        id: row.getAttribute('data-id') ? parseInt(row.getAttribute('data-id'), 10) : null,
+        removed: row.getAttribute('data-removed') === '1',
+        alias: row.querySelector('.al-alias').value.trim(),
+        context: row.querySelector('.al-context').value.trim()
+      };
+    });
+    return {
+      name: form.querySelector('#e-name').value.trim(),
+      sci: form.querySelector('#e-sci').value.trim(),
+      description: form.querySelector('#e-desc').value.trim(),
+      origin: form.querySelector('#e-origin').value,
+      source: form.querySelector('#e-source').value,
+      details: details,
+      aliases: aliases
+    };
+  }
+
+  function finishEdit(id) {
+    if (window.__cameFromItem === id && window.history.length > 1) {
+      window.__cameFromItem = null;
+      window.history.back();
+    } else {
+      window.location.replace('#/item/' + id);
+    }
+  }
+
+  async function saveEdit(id, form) {
+    var it = S.itemById[id];
+    var errEl = document.getElementById('edit-error');
+    var btn = document.getElementById('save-button');
+    function fail(msg) { errEl.textContent = msg; errEl.hidden = false; btn.disabled = false; btn.textContent = 'Save'; }
+    errEl.hidden = true;
+    var c = collectEdit(form);
+    if (!c.name) { fail('The name cannot be empty.'); document.getElementById('e-name').focus(); return; }
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+
+    var details = Object.assign({}, it.details);
+    Object.keys(c.details).forEach(function (k) {
+      if (isEmpty(c.details[k])) delete details[k]; else details[k] = c.details[k];
+    });
+
+    var res = await client.from('items').update({
+      name: c.name,
+      scientific_name: c.sci || null,
+      description: c.description || null,
+      text_origin: c.description ? (c.origin || null) : null,
+      source_id: c.source ? parseInt(c.source, 10) : null,
+      details: details
+    }).eq('id', id).select().single();
+    if (res.error) { fail('Could not save the item. ' + res.error.message); return; }
+
+    var origById = {};
+    (S.aliasesByItem[id] || []).forEach(function (a) { origById[a.id] = a; });
+    var del = [], upd = [], ins = [];
+    c.aliases.forEach(function (a) {
+      if (a.id) {
+        if (a.removed || !a.alias) del.push(a.id);
+        else {
+          var o = origById[a.id];
+          if (o && (o.alias !== a.alias || (o.context || '') !== a.context)) upd.push(a);
+        }
+      } else if (!a.removed && a.alias) {
+        ins.push({ item_id: id, alias: a.alias, context: a.context || null });
+      }
+    });
+
+    var aliasError = null;
+    if (del.length) { var r1 = await client.from('aliases').delete().in('id', del); if (r1.error) aliasError = r1.error; }
+    for (var i = 0; i < upd.length && !aliasError; i++) {
+      var r2 = await client.from('aliases').update({ alias: upd[i].alias, context: upd[i].context || null }).eq('id', upd[i].id);
+      if (r2.error) aliasError = r2.error;
+    }
+    if (ins.length && !aliasError) { var r3 = await client.from('aliases').insert(ins); if (r3.error) aliasError = r3.error; }
+
+    Object.assign(it, res.data);
+    it._n = norm(it.name);
+    it._sci = norm(it.scientific_name);
+    it.details = it.details || {};
+    S.itemsByType[it.type_id].sort(byName);
+    var fresh = await client.from('aliases').select('*').eq('item_id', id);
+    if (!fresh.error) {
+      fresh.data.forEach(function (a) { a._n = norm(a.alias); });
+      S.aliasesByItem[id] = fresh.data;
+      S.aliases = S.aliases.filter(function (a) { return a.item_id !== id; }).concat(fresh.data);
+    }
+
+    if (aliasError) {
+      fail('The item was saved, but the aliases were not fully saved. ' + aliasError.message + ' Check the aliases below, then save again.');
+      viewEdit(id);
+      var again = document.getElementById('edit-error');
+      again.textContent = 'The item was saved, but the aliases were not fully saved: ' + aliasError.message;
+      again.hidden = false;
+      return;
+    }
+    window.__flash = 'Saved.';
+    finishEdit(id);
+  }
+
+  viewEl.addEventListener('submit', function (e) {
+    if (e.target.id !== 'edit-form') return;
+    e.preventDefault();
+    var m = window.location.hash.match(/^#\/item\/(\d+)\/edit/);
+    if (m) saveEdit(parseInt(m[1], 10), e.target);
+  });
+
+  viewEl.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t.closest) return;
+    var edit = t.closest('[data-edit-link]');
+    if (edit) { window.__cameFromItem = parseInt(edit.getAttribute('data-edit-link'), 10); return; }
+    if (t.closest('[data-add-alias]')) {
+      document.getElementById('alias-list').insertAdjacentHTML('beforeend', aliasRow({ id: null, alias: '', context: '' }));
+      var rows = document.querySelectorAll('#alias-list .al-alias');
+      rows[rows.length - 1].focus();
+      return;
+    }
+    var rem = t.closest('[data-remove-alias]');
+    if (rem) {
+      var row = rem.closest('.alias-row');
+      if (row.getAttribute('data-id')) { row.setAttribute('data-removed', '1'); row.hidden = true; }
+      else row.parentNode.removeChild(row);
+      return;
+    }
+    if (t.closest('#cancel-button')) {
+      var m = window.location.hash.match(/^#\/item\/(\d+)\/edit/);
+      if (!m) return;
+      var form = document.getElementById('edit-form');
+      if (JSON.stringify(collectEdit(form)) !== editSnapshot && !window.confirm('Discard your changes?')) return;
+      finishEdit(parseInt(m[1], 10));
+    }
+  });
+
   function route() {
     if (!S) return;
     var h = window.location.hash || '#/search';
@@ -404,7 +639,10 @@
     if (name === 'search') viewSearch(arg);
     else if (name === 'browse') viewBrowse();
     else if (name === 'type') viewType(arg);
-    else if (name === 'item') viewItem(parseInt(arg, 10));
+    else if (name === 'item') {
+      var ip = arg.split('/');
+      if (ip[1] === 'edit') viewEdit(parseInt(ip[0], 10)); else viewItem(parseInt(ip[0], 10));
+    }
     else if (name === 'gaps') viewGaps(arg);
     else viewSearch('');
 

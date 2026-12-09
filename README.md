@@ -4,7 +4,7 @@ Alyssa's private editor for the correspondence database (Supabase). Plain HTML, 
 
 ## Files
 - `index.html` — the page shell: header, login form, and the bottom tab bar (Search, Browse, Gaps).
-- `app.js` — all the editor's logic: sign-in, loading the data once after login, search, browse, item pages and gap checks. Read-only for now.
+- `app.js` — all the editor's logic: sign-in, loading the data once after login, search, browse, item pages, gap checks and editing existing items.
 - `config.js` — Supabase project URL and publishable key. Never put the secret or service_role key here.
 - `styles.css` — the editor's look (pine, moss, ivory, rose, teal, gold, and lilac).
 - `favicon.svg`, `apple-touch-icon.png` — tab and home-screen icons.
@@ -17,13 +17,18 @@ Copy the files to the git repo, push, and let Netlify deploy from GitHub (blank 
 
 ## Build order
 1. Login and owner-only policies (done)
-2. Browse, search and queries, read-only (this step)
-3. Editing: edit an item, add and remove links
+2. Browse, search, queries and gap checks, read-only (done; Gaps tab included)
+3. Editing: edit an item, add and remove links (in progress)
+   - Edit existing items: built, needs testing. Edit page at `#/item/ID/edit` (name, scientific name, description, text origin, source, type-specific details, aliases). Nothing saves until Save is pressed; Cancel asks before discarding changes.
+   - Add and remove links: not started
 4. Add-item and add-type forms
 5. Publish button (later)
 
 The full plan is in the project doc `claude/site-architecture-plan.md`.
 
 ## Notes
+- The page draws behind the iPhone status bar (`apple-mobile-web-app-status-bar-style` is `black-translucent`) so the green header runs to the top edge with no fade. If the home-screen icon still shows a fade after deploying, delete the icon and add it again from Safari. Fallback if that fails: give `html` a pine background in `styles.css`.
+- Editing never changes an item's slug, even if the name changes. Festival dates are still view-only.
+- Changing the source is how an entry stops being a "Claude draft". Adding a brand-new source from the editor comes later.
 - Every table needs `grant select, insert, update, delete ... to authenticated` as well as an owner-only policy, or requests fail with a permission error.
 - Data is loaded once after login. Use the Reload button in the header after changing data in the Supabase dashboard.
