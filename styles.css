@@ -440,3 +440,59 @@ label.check input { width: 22px; height: 22px; }
 .lp-hit { width: 100%; text-align: left; font: inherit; cursor: pointer; }
 .lp-hit:disabled { opacity: 0.55; cursor: default; }
 .chosen { margin: 12px 0 0; }
+
+/* ---------- link edit button and form ---------- */
+.row-wrap .row { padding-right: 58px; }
+.row-wrap .btn-link-edit {
+  position: absolute;
+  right: 10px;
+  bottom: 14px;
+  width: 38px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  color: var(--pine);
+  border: 1px solid var(--moss-soft);
+  border-radius: 8px;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.link-edit { border-color: var(--lilac-deep); }
+.btn-danger {
+  width: 100%;
+  margin-top: 8px;
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+}
+
+/* ---------- manage ---------- */
+input[type="url"] {
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  padding: 12px;
+  border: 1px solid var(--moss-soft);
+  border-radius: 8px;
+  background: var(--ivory);
+  color: var(--ink);
+}
+input[type="url"]:focus { outline: 2px solid var(--lilac-deep); outline-offset: 1px; }
+input[readonly] { background: var(--ivory-dim); color: var(--ink-soft); }
+a.btn-small { display: inline-block; text-decoration: none; }
+.field-row {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--ivory-dim);
+  border-radius: 10px;
+}
+.field-row[hidden], .fd-options[hidden] { display: none; }
+.field-row .btn-remove {
+  justify-self: start;
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  padding: 6px 12px;
+}

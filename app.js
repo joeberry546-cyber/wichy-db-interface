@@ -206,7 +206,7 @@
             '<span class="row-top"><span class="row-name">' + esc(x.item.name) + '</span>' + draftTag(x.link.source_id) + '</span>' +
             '<span class="row-sub">' + esc(x.label) + src + '</span></a>';
           html += editable
-            ? '<div class="row-wrap">' + rowHtml + '<button type="button" class="btn-unlink" data-unlink="' + x.link.id + '">Remove</button></div>'
+            ? '<div class="row-wrap">' + rowHtml + '<button type="button" class="btn-link-edit" data-link-edit="' + x.link.id + '" aria-label="Edit link">&#9998;</button></div>'
             : rowHtml;
         });
       }
@@ -217,27 +217,33 @@
 
   /* ---------- views ---------- */
 
-  function viewSearch(initial) {
-    viewEl.innerHTML =
+  function viewBrowse(initial) {
+    var html = flashHtml() +
       '<div class="searchbar"><input id="q" type="search" placeholder="Search by name or alias" ' +
       'autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search"></div>' +
-      '<div id="results"></div>';
+      '<div id="results"></div><div id="types"><h2 class="page-title">Browse</h2>';
+    S.types.forEach(function (t) {
+      html += '<a class="row" href="#/type/' + encodeURIComponent(t.key) + '">' +
+        '<span class="row-top"><span class="row-name">' + esc(typePlural(t)) + '</span>' +
+        '<span class="count">' + S.itemsByType[t.id].length + '</span></span></a>';
+    });
+    html += '<p class="muted">Search by name or alias. Searching an intention shows everything linked to it. ' +
+      S.items.length + ' items in the database.</p></div>';
+    viewEl.innerHTML = html;
     var input = document.getElementById('q');
     input.value = initial || '';
     input.addEventListener('input', function () {
       runSearch(input.value);
-      window.history.replaceState(null, '', '#/search/' + encodeURIComponent(input.value));
+      window.history.replaceState(null, '', '#/browse/' + encodeURIComponent(input.value));
     });
     runSearch(input.value);
   }
 
   function runSearch(raw) {
     var box = document.getElementById('results');
-    if (!norm(raw)) {
-      box.innerHTML = '<p class="muted">Search herbs, crystals, colors, intentions and more by name or alias. ' +
-        'Searching an intention shows everything linked to it. ' + S.items.length + ' items in the database.</p>';
-      return;
-    }
+    var typesEl = document.getElementById('types');
+    if (typesEl) typesEl.hidden = !!norm(raw);
+    if (!norm(raw)) { box.innerHTML = ''; return; }
     var hits = searchItems(raw);
     if (!hits.length) {
       box.innerHTML = '<p class="muted">No matches for "' + esc(raw.trim()) + '".</p>';
@@ -261,22 +267,13 @@
     box.innerHTML = html;
   }
 
-  function viewBrowse() {
-    var html = '<h2 class="page-title">Browse</h2>';
-    S.types.forEach(function (t) {
-      html += '<a class="row" href="#/type/' + encodeURIComponent(t.key) + '">' +
-        '<span class="row-top"><span class="row-name">' + esc(typePlural(t)) + '</span>' +
-        '<span class="count">' + S.itemsByType[t.id].length + '</span></span></a>';
-    });
-    viewEl.innerHTML = html;
-  }
-
   function viewType(key) {
     var t = S.typeByKey[key];
     if (!t) { viewEl.innerHTML = '<p class="muted">That type was not found.</p>'; return; }
     var list = S.itemsByType[t.id];
     var html = '<a class="back" href="#/browse">‹ Browse</a>' +
-      '<h2 class="page-title">' + esc(typePlural(t)) + ' <span class="count">' + list.length + '</span></h2>';
+      '<div class="linked-head"><h2 class="page-title">' + esc(typePlural(t)) + ' <span class="count">' + list.length + '</span></h2>' +
+      '<a class="btn-small" href="#/manage/new-item/' + encodeURIComponent(t.key) + '">+ Add</a></div>';
     if (!list.length) html += '<p class="none">None yet</p>';
     list.forEach(function (it) {
       var n = (S.linksByItem[it.id] || []).length;
@@ -453,35 +450,47 @@
       '<button type="button" class="btn-remove" data-remove-alias>Remove</button></div>';
   }
 
-  function viewEdit(id) {
-    var it = S.itemById[id];
-    if (!it) { viewEl.innerHTML = '<p class="muted">That item was not found.</p>'; return; }
-    var t = S.typeById[it.type_id];
-    var html = '<form id="edit-form" class="card block" novalidate>' +
-      '<p class="eyebrow">Editing · ' + esc(typeLabel(t)) + '</p>' +
-      '<label for="e-name">Name</label><input type="text" id="e-name" value="' + esc(it.name) + '" required>' +
-      '<label for="e-sci">Scientific name</label><input type="text" id="e-sci" value="' + esc(it.scientific_name) + '">' +
+  function detailFieldsHtml(it, t) {
+    return (t.fields || []).map(function (f) { return detailControl(f, it.details[f.name]); }).join('');
+  }
+
+  function itemFieldsHtml(it, t, withSlug) {
+    var html = '<label for="e-name">Name</label><input type="text" id="e-name" value="' + esc(it.name) + '" required>';
+    if (withSlug) {
+      html += '<label for="e-slug">Slug</label><input type="text" id="e-slug" autocapitalize="off" value="">' +
+        '<p class="hint">Used in the web address. Lowercase letters, numbers and hyphens, filled in from the name. Must be unique within the type.</p>';
+    }
+    html += '<label for="e-sci">Scientific name</label><input type="text" id="e-sci" value="' + esc(it.scientific_name) + '">' +
       '<label for="e-desc">Description</label><textarea id="e-desc" rows="7">' + esc(it.description) + '</textarea>' +
       '<label for="e-origin">Text origin</label><select id="e-origin">' +
       '<option value="">(not set)</option>' +
       '<option value="own"' + (it.text_origin === 'own' ? ' selected' : '') + '>In my own words</option>' +
       '<option value="cited"' + (it.text_origin === 'cited' ? ' selected' : '') + '>Cited text</option></select>' +
       '<label for="e-source">Source</label><select id="e-source"><option value="">(none)</option>';
-    S.sources.slice().sort(function (a, b) { return norm(a.title) < norm(b.title) ? -1 : 1; }).forEach(function (s) {
-      html += '<option value="' + s.id + '"' + (s.id === it.source_id ? ' selected' : '') + '>' + esc(s.title) + '</option>';
+    S.sources.slice().sort(function (a, b) { return norm(a.title) < norm(b.title) ? -1 : 1; }).forEach(function (src) {
+      html += '<option value="' + src.id + '"' + (src.id === it.source_id ? ' selected' : '') + '>' + esc(src.title) + '</option>';
     });
     html += '</select>';
     if (it.source_id && it.source_id === S.draftSourceId) {
       html += '<p class="hint">This entry is still marked as a Claude draft. Choose a different source when it becomes yours.</p>';
     }
-    (t.fields || []).forEach(function (f) { html += detailControl(f, it.details[f.name]); });
+    html += '<div id="detail-fields">' + detailFieldsHtml(it, t) + '</div>';
     html += '<h3 class="list-title">Aliases</h3><div id="alias-list">';
-    (S.aliasesByItem[id] || []).slice().sort(byName).forEach(function (a) { html += aliasRow(a); });
+    (S.aliasesByItem[it.id] || []).slice().sort(byName).forEach(function (a) { html += aliasRow(a); });
     html += '</div><button type="button" class="btn-quiet" data-add-alias>+ Add alias</button>';
-    html += '<p id="edit-error" class="error" role="alert" hidden></p>' +
+    return html;
+  }
+
+  function viewEdit(id) {
+    var it = S.itemById[id];
+    if (!it) { viewEl.innerHTML = '<p class="muted">That item was not found.</p>'; return; }
+    var t = S.typeById[it.type_id];
+    viewEl.innerHTML = '<form id="edit-form" class="card block" novalidate>' +
+      '<p class="eyebrow">Editing · ' + esc(typeLabel(t)) + '</p>' + itemFieldsHtml(it, t, false) +
+      '<p id="edit-error" class="error" role="alert" hidden></p>' +
       '<div class="edit-actions"><button type="submit" class="btn-primary" id="save-button">Save</button>' +
-      '<button type="button" class="btn-quiet" id="cancel-button">Cancel</button></div></form>';
-    viewEl.innerHTML = html;
+      '<button type="button" class="btn-quiet" id="cancel-button">Cancel</button>' +
+      '<button type="button" class="btn-danger" data-delete-item>Delete this item</button></div></form>';
     editSnapshot = JSON.stringify(collectEdit(document.getElementById('edit-form')));
   }
 
@@ -807,33 +816,555 @@
       return;
     }
     if (t.closest('#lp-add')) { addLink(id); return; }
-    var un = t.closest('[data-unlink]');
-    if (un) removeLink(parseInt(un.getAttribute('data-unlink'), 10), id);
+    var le = t.closest('[data-link-edit]');
+    if (le) { openLinkEdit(parseInt(le.getAttribute('data-link-edit'), 10), id, le.closest('.row-wrap')); return; }
+    var form = t.closest('#le-form');
+    if (form) {
+      var linkId = parseInt(form.getAttribute('data-link-id'), 10);
+      if (t.closest('[data-link-save]')) saveLinkEdit(linkId, id);
+      else if (t.closest('[data-link-cancel]')) closeLinkEdit();
+      else if (t.closest('[data-link-delete]')) removeLink(linkId, id);
+    }
+  });
+
+  /* ---------- editing an existing link ---------- */
+
+  function closeLinkEdit() {
+    var f = document.getElementById('le-form');
+    if (f && f.parentNode) f.parentNode.removeChild(f);
+  }
+
+  function openLinkEdit(linkId, id, wrap) {
+    var existing = document.getElementById('le-form');
+    var same = existing && existing.getAttribute('data-link-id') === String(linkId);
+    closeLinkEdit();
+    if (same) return;
+    var l = S.links.filter(function (x) { return x.id === linkId; })[0];
+    if (!l) return;
+    var it = S.itemById[id];
+    var other = S.itemById[l.from_id === id ? l.to_id : l.from_id];
+    var curDir = l.from_id === id ? 'f' : 'r';
+    var cur = l.relation_id + ':' + (S.relById[l.relation_id].is_symmetric ? 'f' : curDir);
+    var opts = '';
+    S.relations.forEach(function (r) {
+      if (!relAllowed(r.id, it.type_id) || !relAllowed(r.id, other.type_id)) return;
+      var vals = r.is_symmetric ? [[r.id + ':f', r.label]] : [[r.id + ':f', r.label], [r.id + ':r', r.reverse_label]];
+      vals.forEach(function (v) {
+        opts += '<option value="' + v[0] + '"' + (v[0] === cur ? ' selected' : '') + '>' + esc(v[1]) + '</option>';
+      });
+    });
+    var srcOpts = '<option value="">(none)</option>';
+    S.sources.slice().sort(function (a, b) { return norm(a.title) < norm(b.title) ? -1 : 1; }).forEach(function (s) {
+      srcOpts += '<option value="' + s.id + '"' + (s.id === l.source_id ? ' selected' : '') + '>' + esc(s.title) + '</option>';
+    });
+    var html = '<div class="card block link-edit" id="le-form" data-link-id="' + linkId + '">' +
+      '<p class="muted"><strong>' + esc(it.name) + '</strong> is...</p>' +
+      '<label for="le-rel">Relationship</label><select id="le-rel">' + opts + '</select>' +
+      '<p class="hint">...<strong>' + esc(other.name) + '</strong></p>' +
+      '<label for="le-source">Source</label><select id="le-source">' + srcOpts + '</select>' +
+      '<p id="le-error" class="error" role="alert" hidden></p>' +
+      '<div class="edit-actions"><button type="button" class="btn-primary" data-link-save>Save</button>' +
+      '<button type="button" class="btn-quiet" data-link-cancel>Cancel</button>' +
+      '<button type="button" class="btn-danger" data-link-delete>Delete this link</button></div></div>';
+    wrap.insertAdjacentHTML('afterend', html);
+  }
+
+  async function saveLinkEdit(linkId, id) {
+    var form = document.getElementById('le-form');
+    var errEl = document.getElementById('le-error');
+    var btn = form.querySelector('[data-link-save]');
+    function fail(msg) { errEl.textContent = msg; errEl.hidden = false; btn.disabled = false; btn.textContent = 'Save'; }
+    errEl.hidden = true;
+    var l = S.links.filter(function (x) { return x.id === linkId; })[0];
+    if (!l) return;
+    var otherId = l.from_id === id ? l.to_id : l.from_id;
+    var p = document.getElementById('le-rel').value.split(':');
+    var relId = parseInt(p[0], 10);
+    var dir = p[1];
+    var srcVal = document.getElementById('le-source').value;
+    var srcId = srcVal ? parseInt(srcVal, 10) : null;
+    var dupe = (S.linksByItem[id] || []).some(function (x) {
+      return x.id !== linkId && x.relation_id === relId &&
+        ((x.from_id === id && x.to_id === otherId) || (x.from_id === otherId && x.to_id === id));
+    });
+    if (dupe) { fail('Those two are already linked that way.'); return; }
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+    var res = await client.from('links').update({
+      from_id: dir === 'f' ? id : otherId,
+      to_id: dir === 'f' ? otherId : id,
+      relation_id: relId,
+      source_id: srcId
+    }).eq('id', linkId).select();
+    if (res.error) {
+      fail(res.error.code === '23505' ? 'Those two are already linked that way.' : 'Could not save the link. ' + res.error.message);
+      return;
+    }
+    if (!res.data || !res.data.length) { fail('Nothing was saved. Try Reload and edit again.'); return; }
+    var nl = res.data[0];
+    S.links = S.links.map(function (x) { return x.id === linkId ? nl : x; });
+    [l.from_id, l.to_id].forEach(function (k) {
+      S.linksByItem[k] = (S.linksByItem[k] || []).map(function (x) { return x.id === linkId ? nl : x; });
+    });
+    window.__flash = 'Link updated.';
+    viewItem(id);
+  }
+
+  /* ---------- manage: shared helpers ---------- */
+
+  var formSnap = null;
+
+  function slugify(v, sep) {
+    return norm(v).replace(/[^a-z0-9]+/g, sep).replace(new RegExp('^' + sep + '+|' + sep + '+$', 'g'), '');
+  }
+
+  function formState(form) {
+    return Array.prototype.map.call(form.querySelectorAll('input,select,textarea'), function (e) {
+      return e.type === 'checkbox' ? (e.checked ? '1' : '0') : e.value;
+    }).join('\u0001');
+  }
+
+  function formFail(form, msg) {
+    var el = form.querySelector('.form-error');
+    el.textContent = msg;
+    el.hidden = false;
+    var b = form.querySelector('[type="submit"]');
+    b.disabled = false;
+    b.textContent = b.getAttribute('data-label');
+  }
+
+  function formBusy(form, text) {
+    form.querySelector('.form-error').hidden = true;
+    var b = form.querySelector('[type="submit"]');
+    b.disabled = true;
+    b.textContent = text;
+  }
+
+  function refreshDraftId() {
+    S.draftSourceId = null;
+    S.sources.forEach(function (s) { if (norm(s.title) === 'claude draft') S.draftSourceId = s.id; });
+  }
+
+  function usageOfSource(id) {
+    return {
+      items: S.items.filter(function (i) { return i.source_id === id; }).length,
+      links: S.links.filter(function (l) { return l.source_id === id; }).length
+    };
+  }
+
+  function addItemToState(row, aliasRows) {
+    row._n = norm(row.name);
+    row._sci = norm(row.scientific_name);
+    row.details = row.details || {};
+    S.items.push(row);
+    S.itemById[row.id] = row;
+    S.itemsByType[row.type_id].push(row);
+    S.itemsByType[row.type_id].sort(byName);
+    S.aliasesByItem[row.id] = aliasRows || [];
+    (aliasRows || []).forEach(function (a) { a._n = norm(a.alias); S.aliases.push(a); });
+  }
+
+  /* ---------- manage: hub ---------- */
+
+  function viewManage(arg) {
+    var p = (arg || '').split('/');
+    if (p[0] === 'new-item') return viewNewItem(p[1]);
+    if (p[0] === 'new-source') return viewSourceForm(null);
+    if (p[0] === 'source' && p[1]) return viewSourceForm(parseInt(p[1], 10));
+    if (p[0] === 'new-type') return viewTypeForm(null);
+    if (p[0] === 'type' && p[1]) return viewTypeForm(parseInt(p[1], 10));
+    var html = flashHtml() + '<h2 class="page-title">Manage</h2>' +
+      '<a class="row" href="#/manage/new-item"><span class="row-top"><span class="row-name">+ Add an item</span></span><span class="row-sub">A herb, crystal, intention or anything else</span></a>' +
+      '<a class="row" href="#/manage/new-source"><span class="row-top"><span class="row-name">+ Add a source</span></span><span class="row-sub">A book, site or other place an entry comes from</span></a>' +
+      '<a class="row" href="#/manage/new-type"><span class="row-top"><span class="row-name">+ Add a type</span></span><span class="row-sub">A new kind of item, with its own fields</span></a>';
+    html += '<h3 class="list-title">Sources <span class="count">' + S.sources.length + '</span></h3>';
+    S.sources.slice().sort(function (a, b) { return norm(a.title) < norm(b.title) ? -1 : 1; }).forEach(function (s) {
+      var u = usageOfSource(s.id);
+      html += '<a class="row" href="#/manage/source/' + s.id + '"><span class="row-top"><span class="row-name">' + esc(s.title) + '</span></span>' +
+        '<span class="row-sub">' + esc([s.author, u.items + ' items, ' + u.links + ' links'].filter(Boolean).join(' · ')) + '</span></a>';
+    });
+    html += '<h3 class="list-title">Types <span class="count">' + S.types.length + '</span></h3>';
+    S.types.forEach(function (t) {
+      html += '<a class="row" href="#/manage/type/' + t.id + '"><span class="row-top"><span class="row-name">' + esc(typeLabel(t)) + '</span></span>' +
+        '<span class="row-sub">' + S.itemsByType[t.id].length + ' items · ' + (t.fields || []).length + ' fields</span></a>';
+    });
+    viewEl.innerHTML = html;
+  }
+
+  /* ---------- manage: add an item ---------- */
+
+  function blankItem() {
+    return { id: null, name: '', scientific_name: '', description: '', text_origin: null, source_id: null, details: {} };
+  }
+
+  function viewNewItem(typeKey) {
+    var t = (typeKey && S.typeByKey[typeKey]) || S.types[0];
+    var opts = S.types.map(function (x) {
+      return '<option value="' + x.id + '"' + (x.id === t.id ? ' selected' : '') + '>' + esc(typeLabel(x)) + '</option>';
+    }).join('');
+    viewEl.innerHTML = '<a class="back" href="#/manage">‹ Manage</a>' +
+      '<form id="item-new-form" class="card block" novalidate><p class="eyebrow">New item</p>' +
+      '<label for="n-type">Type</label><select id="n-type">' + opts + '</select>' +
+      itemFieldsHtml(blankItem(), t, true) +
+      '<p class="error form-error" role="alert" hidden></p>' +
+      '<div class="edit-actions"><button type="submit" class="btn-primary" data-label="Add item">Add item</button>' +
+      '<button type="button" class="btn-quiet" data-nf-cancel>Cancel</button></div></form>';
+    formSnap = formState(document.getElementById('item-new-form'));
+  }
+
+  async function saveNewItem(form) {
+    var t = S.typeById[parseInt(form.querySelector('#n-type').value, 10)];
+    var c = collectEdit(form);
+    var slug = form.querySelector('#e-slug').value.trim();
+    if (!c.name) { formFail(form, 'The name cannot be empty.'); return; }
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) { formFail(form, 'The slug can only use lowercase letters, numbers and single hyphens.'); return; }
+    if (S.itemsByType[t.id].some(function (i) { return i.slug === slug; })) { formFail(form, 'There is already a ' + t.name.toLowerCase() + ' with the slug "' + slug + '". Change the slug.'); return; }
+    formBusy(form, 'Adding...');
+    var details = {};
+    Object.keys(c.details).forEach(function (k) { if (!isEmpty(c.details[k])) details[k] = c.details[k]; });
+    var res = await client.from('items').insert({
+      type_id: t.id, slug: slug, name: c.name,
+      scientific_name: c.sci || null,
+      description: c.description || null,
+      text_origin: c.description ? (c.origin || null) : null,
+      source_id: c.source ? parseInt(c.source, 10) : null,
+      details: details
+    }).select().single();
+    if (res.error) { formFail(form, res.error.code === '23505' ? 'That slug is already used by another ' + t.name.toLowerCase() + '.' : 'Could not add the item. ' + res.error.message); return; }
+    var row = res.data;
+    var aliasRows = [];
+    var note = 'Item added.';
+    var wanted = c.aliases.filter(function (a) { return !a.removed && a.alias; })
+      .map(function (a) { return { item_id: row.id, alias: a.alias, context: a.context || null }; });
+    if (wanted.length) {
+      var ar = await client.from('aliases').insert(wanted).select();
+      if (ar.error) note = 'Item added, but the aliases were not saved: ' + ar.error.message;
+      else aliasRows = ar.data;
+    }
+    addItemToState(row, aliasRows);
+    window.__flash = note;
+    window.location.hash = '#/item/' + row.id;
+  }
+
+  async function deleteItem(id) {
+    var it = S.itemById[id];
+    if (!it) return;
+    var n = (S.linksByItem[id] || []).length;
+    if (!window.confirm('Delete "' + it.name + '"? This also removes its ' + n + (n === 1 ? ' link' : ' links') + ' and its aliases. This cannot be undone.')) return;
+    var res = await client.from('items').delete().eq('id', id).select();
+    if (res.error) { window.alert('Could not delete the item. ' + res.error.message); return; }
+    if (!res.data || !res.data.length) { window.alert('Nothing was deleted. Try Reload.'); return; }
+    S.items = S.items.filter(function (x) { return x.id !== id; });
+    delete S.itemById[id];
+    S.itemsByType[it.type_id] = S.itemsByType[it.type_id].filter(function (x) { return x.id !== id; });
+    S.aliases = S.aliases.filter(function (a) { return a.item_id !== id; });
+    delete S.aliasesByItem[id];
+    var gone = S.links.filter(function (l) { return l.from_id === id || l.to_id === id; });
+    S.links = S.links.filter(function (l) { return l.from_id !== id && l.to_id !== id; });
+    gone.forEach(function (l) {
+      var other = l.from_id === id ? l.to_id : l.from_id;
+      S.linksByItem[other] = (S.linksByItem[other] || []).filter(function (x) { return x.id !== l.id; });
+    });
+    delete S.linksByItem[id];
+    S.festivals = S.festivals.filter(function (f) { return f.item_id !== id; });
+    delete S.festivalByItem[id];
+    window.__flash = 'Item deleted.';
+    window.location.replace('#/browse');
+  }
+
+  /* ---------- manage: sources ---------- */
+
+  function viewSourceForm(id) {
+    var s = id ? S.sourceById[id] : { title: '', author: '', url: '', notes: '' };
+    if (id && !s) { viewEl.innerHTML = '<p class="muted">That source was not found.</p>'; return; }
+    var u = id ? usageOfSource(id) : null;
+    var html = '<a class="back" href="#/manage">‹ Manage</a>' +
+      '<form id="source-form" class="card block" novalidate' + (id ? ' data-id="' + id + '"' : '') + '>' +
+      '<p class="eyebrow">' + (id ? 'Edit source' : 'New source') + '</p>' +
+      '<label for="s-title">Title</label><input type="text" id="s-title" value="' + esc(s.title) + '" required>' +
+      '<label for="s-author">Author (optional)</label><input type="text" id="s-author" value="' + esc(s.author) + '">' +
+      '<label for="s-url">Web address (optional)</label><input type="url" id="s-url" inputmode="url" autocapitalize="off" value="' + esc(s.url) + '">' +
+      '<label for="s-notes">Notes (optional)</label><textarea id="s-notes" rows="4">' + esc(s.notes) + '</textarea>';
+    if (id && norm(s.title) === 'claude draft') {
+      html += '<p class="hint">This source is what marks entries as a Claude draft. Renaming it turns that marking off.</p>';
+    }
+    if (u) html += '<p class="hint">Used by ' + u.items + (u.items === 1 ? ' item' : ' items') + ' and ' + u.links + (u.links === 1 ? ' link' : ' links') + '.</p>';
+    html += '<p class="error form-error" role="alert" hidden></p>' +
+      '<div class="edit-actions"><button type="submit" class="btn-primary" data-label="' + (id ? 'Save' : 'Add source') + '">' + (id ? 'Save' : 'Add source') + '</button>' +
+      '<button type="button" class="btn-quiet" data-nf-cancel>Cancel</button>' +
+      (id ? '<button type="button" class="btn-danger" data-delete-source="' + id + '">Delete this source</button>' : '') +
+      '</div></form>';
+    viewEl.innerHTML = html;
+    formSnap = formState(document.getElementById('source-form'));
+  }
+
+  async function saveSource(form) {
+    var id = form.getAttribute('data-id') ? parseInt(form.getAttribute('data-id'), 10) : null;
+    var title = form.querySelector('#s-title').value.trim();
+    var url = form.querySelector('#s-url').value.trim();
+    if (!title) { formFail(form, 'The title cannot be empty.'); return; }
+    if (url && !/^https?:\/\//i.test(url)) { formFail(form, 'The web address should start with http:// or https://'); return; }
+    var row = {
+      title: title,
+      author: form.querySelector('#s-author').value.trim() || null,
+      url: url || null,
+      notes: form.querySelector('#s-notes').value.trim() || null
+    };
+    formBusy(form, 'Saving...');
+    var res = id ? await client.from('sources').update(row).eq('id', id).select()
+                 : await client.from('sources').insert(row).select();
+    if (res.error) { formFail(form, 'Could not save the source. ' + res.error.message); return; }
+    if (!res.data || !res.data.length) { formFail(form, 'Nothing was saved. Try Reload.'); return; }
+    var saved = res.data[0];
+    if (id) {
+      Object.assign(S.sourceById[id], saved);
+    } else {
+      S.sources.push(saved);
+      S.sourceById[saved.id] = saved;
+    }
+    refreshDraftId();
+    window.__flash = id ? 'Source saved.' : 'Source added.';
+    window.location.hash = '#/manage';
+  }
+
+  async function deleteSource(id) {
+    var s = S.sourceById[id];
+    var u = usageOfSource(id);
+    if (u.items || u.links) {
+      window.alert('"' + s.title + '" is still used by ' + u.items + (u.items === 1 ? ' item' : ' items') + ' and ' + u.links + (u.links === 1 ? ' link' : ' links') + '. Change their source first, then delete it.');
+      return;
+    }
+    if (!window.confirm('Delete the source "' + s.title + '"? This cannot be undone.')) return;
+    var res = await client.from('sources').delete().eq('id', id).select();
+    if (res.error) { window.alert('Could not delete the source. ' + res.error.message); return; }
+    if (!res.data || !res.data.length) { window.alert('Nothing was deleted. Try Reload.'); return; }
+    S.sources = S.sources.filter(function (x) { return x.id !== id; });
+    delete S.sourceById[id];
+    refreshDraftId();
+    window.__flash = 'Source deleted.';
+    window.location.replace('#/manage');
+  }
+
+  /* ---------- manage: types ---------- */
+
+  var FIELD_KINDS = [['text', 'Text'], ['choice', 'Pick one'], ['multi_choice', 'Pick several'], ['list', 'List']];
+
+  function fieldRowHtml(f, existing) {
+    var kind = f.kind || 'text';
+    var kinds = FIELD_KINDS.slice();
+    if (!kinds.some(function (k) { return k[0] === kind; })) kinds.push([kind, kind]);
+    var hasOpts = kind === 'choice' || kind === 'multi_choice';
+    return '<div class="field-row" data-orig="' + esc(JSON.stringify(f)) + '"' + (existing ? ' data-existing="1"' : '') + '>' +
+      '<input type="text" class="fd-name" placeholder="field name, like care_note" aria-label="Field name" autocapitalize="off" value="' + esc(f.name || '') + '"' + (existing ? ' readonly' : '') + '>' +
+      '<select class="fd-kind" aria-label="Field kind">' + kinds.map(function (k) {
+        return '<option value="' + esc(k[0]) + '"' + (k[0] === kind ? ' selected' : '') + '>' + esc(k[1]) + '</option>';
+      }).join('') + '</select>' +
+      '<input type="text" class="fd-options" placeholder="Options, separated by commas" aria-label="Options" value="' + esc(Array.isArray(f.options) ? f.options.join(', ') : '') + '"' + (hasOpts ? '' : ' hidden') + '>' +
+      '<button type="button" class="btn-remove" data-remove-field>Remove</button></div>';
+  }
+
+  function viewTypeForm(id) {
+    var t = id ? S.typeById[id] : { key: '', name: '', plural: '', symbol: '', fields: [] };
+    if (id && !t) { viewEl.innerHTML = '<p class="muted">That type was not found.</p>'; return; }
+    var html = '<a class="back" href="#/manage">‹ Manage</a>' +
+      '<form id="type-form" class="card block" novalidate' + (id ? ' data-id="' + id + '"' : '') + '>' +
+      '<p class="eyebrow">' + (id ? 'Edit type' : 'New type') + '</p>' +
+      '<label for="t-name">Name (singular)</label><input type="text" id="t-name" value="' + esc(t.name) + '" required>' +
+      '<label for="t-plural">Plural</label><input type="text" id="t-plural" value="' + esc(t.plural) + '" required>' +
+      '<label for="t-symbol">Symbol (optional)</label><input type="text" id="t-symbol" value="' + esc(t.symbol) + '">' +
+      '<label for="t-key">Key</label><input type="text" id="t-key" autocapitalize="off" value="' + esc(t.key) + '"' + (id ? ' readonly' : '') + '>' +
+      '<p class="hint">' + (id ? 'The key can\'t be changed after a type is created.' : 'Lowercase letters, numbers and underscores. Filled in from the name; it can\'t be changed later.') + '</p>' +
+      '<h3 class="list-title">Fields</h3>' +
+      '<p class="hint">Extra details every item of this type can have. Existing field names can\'t be renamed. Removing a field hides it from forms, but values already saved on items stay in the database.</p>' +
+      '<div id="field-list">';
+    (t.fields || []).forEach(function (f) { html += fieldRowHtml(f, true); });
+    html += '</div><button type="button" class="btn-quiet" data-add-field>+ Add field</button>' +
+      '<p class="error form-error" role="alert" hidden></p>' +
+      '<div class="edit-actions"><button type="submit" class="btn-primary" data-label="' + (id ? 'Save' : 'Add type') + '">' + (id ? 'Save' : 'Add type') + '</button>' +
+      '<button type="button" class="btn-quiet" data-nf-cancel>Cancel</button>' +
+      (id ? '<button type="button" class="btn-danger" data-delete-type="' + id + '">Delete this type</button>' : '') +
+      '</div></form>';
+    viewEl.innerHTML = html;
+    formSnap = formState(document.getElementById('type-form'));
+  }
+
+  function collectFields(form) {
+    var defs = [];
+    var seen = {};
+    var rows = form.querySelectorAll('.field-row');
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var existing = row.getAttribute('data-existing') === '1';
+      var raw = row.querySelector('.fd-name').value.trim();
+      if (!raw && !existing) continue;
+      var name = raw.toLowerCase().replace(/\s+/g, '_');
+      if (!/^[a-z][a-z0-9_]*$/.test(name)) return { error: 'Field names use letters, numbers and underscores, and start with a letter ("' + raw + '" does not).' };
+      if (seen[name]) return { error: 'There are two fields named "' + name + '".' };
+      seen[name] = true;
+      var kind = row.querySelector('.fd-kind').value;
+      var def = existing ? Object.assign({}, JSON.parse(row.getAttribute('data-orig'))) : { name: name };
+      def.kind = kind;
+      if (kind === 'choice' || kind === 'multi_choice') {
+        var opts = row.querySelector('.fd-options').value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+        if (!opts.length) return { error: 'The field "' + name + '" needs at least one option.' };
+        def.options = opts;
+      } else {
+        delete def.options;
+      }
+      defs.push(def);
+    }
+    return { defs: defs };
+  }
+
+  async function saveType(form) {
+    var id = form.getAttribute('data-id') ? parseInt(form.getAttribute('data-id'), 10) : null;
+    var name = form.querySelector('#t-name').value.trim();
+    var plural = form.querySelector('#t-plural').value.trim();
+    var key = form.querySelector('#t-key').value.trim();
+    if (!name || !plural) { formFail(form, 'Both the name and the plural are needed.'); return; }
+    if (!id) {
+      if (!/^[a-z][a-z0-9_]*$/.test(key)) { formFail(form, 'The key uses lowercase letters, numbers and underscores, and starts with a letter.'); return; }
+      if (S.typeByKey[key]) { formFail(form, 'There is already a type with the key "' + key + '".'); return; }
+    }
+    var f = collectFields(form);
+    if (f.error) { formFail(form, f.error); return; }
+    var row = { name: name, plural: plural, symbol: form.querySelector('#t-symbol').value.trim() || null, fields: f.defs };
+    formBusy(form, 'Saving...');
+    var note;
+    if (id) {
+      var up = await client.from('types').update(row).eq('id', id).select();
+      if (up.error) { formFail(form, 'Could not save the type. ' + up.error.message); return; }
+      if (!up.data || !up.data.length) { formFail(form, 'Nothing was saved. Try Reload.'); return; }
+      Object.assign(S.typeById[id], up.data[0]);
+      note = 'Type saved.';
+    } else {
+      row.key = key;
+      var ins = await client.from('types').insert(row).select().single();
+      if (ins.error) { formFail(form, 'Could not add the type. ' + ins.error.message); return; }
+      var t = ins.data;
+      S.types.push(t);
+      S.typeById[t.id] = t;
+      S.typeByKey[t.key] = t;
+      S.itemsByType[t.id] = [];
+      note = 'Type added.';
+      if (S.relations.length) {
+        var tr = await client.from('type_relations').insert(S.relations.map(function (r) { return { type_id: t.id, relation_id: r.id }; })).select();
+        if (tr.error) {
+          note = 'Type added, but its relationships could not be allowed: ' + tr.error.message + ' Links for this type may not work yet.';
+        } else {
+          tr.data.forEach(function (x) { S.typeRelations.push(x); S.allowedRel[x.type_id + ':' + x.relation_id] = true; });
+        }
+      }
+    }
+    window.__flash = note;
+    window.location.hash = '#/manage';
+  }
+
+  async function deleteType(id) {
+    var t = S.typeById[id];
+    if (t.key === 'festival' || t.key === 'intention') { window.alert('The editor relies on the "' + t.name + '" type, so it can\'t be deleted.'); return; }
+    var n = S.itemsByType[id].length;
+    if (n) { window.alert('"' + t.plural + '" still has ' + n + (n === 1 ? ' item' : ' items') + '. Delete or move them first.'); return; }
+    if (!window.confirm('Delete the type "' + t.name + '"? This cannot be undone.')) return;
+    var res = await client.from('types').delete().eq('id', id).select();
+    if (res.error) { window.alert('Could not delete the type. ' + res.error.message); return; }
+    if (!res.data || !res.data.length) { window.alert('Nothing was deleted. Try Reload.'); return; }
+    S.types = S.types.filter(function (x) { return x.id !== id; });
+    delete S.typeById[id];
+    delete S.typeByKey[t.key];
+    delete S.itemsByType[id];
+    S.typeRelations = S.typeRelations.filter(function (x) { return x.type_id !== id; });
+    Object.keys(S.allowedRel).forEach(function (k) { if (k.indexOf(id + ':') === 0) delete S.allowedRel[k]; });
+    window.__flash = 'Type deleted.';
+    window.location.replace('#/manage');
+  }
+
+  /* ---------- manage: events ---------- */
+
+  viewEl.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (f.id === 'item-new-form') { e.preventDefault(); saveNewItem(f); }
+    else if (f.id === 'source-form') { e.preventDefault(); saveSource(f); }
+    else if (f.id === 'type-form') { e.preventDefault(); saveType(f); }
+  });
+
+  viewEl.addEventListener('input', function (e) {
+    var el = e.target;
+    if (el.id === 'e-name') {
+      var slug = document.getElementById('e-slug');
+      if (slug && slug.getAttribute('data-touched') !== '1') slug.value = slugify(el.value, '-');
+    } else if (el.id === 'e-slug' || el.id === 't-key' || el.id === 't-plural') {
+      el.setAttribute('data-touched', '1');
+    } else if (el.id === 't-name') {
+      var key = document.getElementById('t-key');
+      if (key && !key.readOnly && key.getAttribute('data-touched') !== '1') key.value = slugify(el.value, '_');
+      var pl = document.getElementById('t-plural');
+      if (pl && pl.getAttribute('data-touched') !== '1') pl.value = el.value.trim() ? el.value.trim() + 's' : '';
+    }
+  });
+
+  viewEl.addEventListener('change', function (e) {
+    var el = e.target;
+    if (el.id === 'n-type') {
+      var t = S.typeById[parseInt(el.value, 10)];
+      document.getElementById('detail-fields').innerHTML = detailFieldsHtml(blankItem(), t);
+    } else if (el.classList && el.classList.contains('fd-kind')) {
+      var opts = el.closest('.field-row').querySelector('.fd-options');
+      opts.hidden = !(el.value === 'choice' || el.value === 'multi_choice');
+    }
+  });
+
+  viewEl.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t.closest) return;
+    if (t.closest('[data-nf-cancel]')) {
+      var form = t.closest('form');
+      if (formSnap !== null && formState(form) !== formSnap && !window.confirm('Discard your changes?')) return;
+      window.location.hash = '#/manage';
+      return;
+    }
+    if (t.closest('[data-add-field]')) {
+      document.getElementById('field-list').insertAdjacentHTML('beforeend', fieldRowHtml({ name: '', kind: 'text' }, false));
+      var names = document.querySelectorAll('#field-list .fd-name');
+      names[names.length - 1].focus();
+      return;
+    }
+    var rf = t.closest('[data-remove-field]');
+    if (rf) { rf.closest('.field-row').parentNode.removeChild(rf.closest('.field-row')); return; }
+    var ds = t.closest('[data-delete-source]');
+    if (ds) { deleteSource(parseInt(ds.getAttribute('data-delete-source'), 10)); return; }
+    var dt = t.closest('[data-delete-type]');
+    if (dt) { deleteType(parseInt(dt.getAttribute('data-delete-type'), 10)); return; }
+    if (t.closest('[data-delete-item]')) {
+      var m = window.location.hash.match(/^#\/item\/(\d+)\/edit/);
+      if (m) deleteItem(parseInt(m[1], 10));
+    }
   });
 
   function route() {
     if (!S) return;
-    var h = window.location.hash || '#/search';
+    var h = window.location.hash || '#/browse';
     var parts = h.replace(/^#\/?/, '').split('/');
-    var name = parts[0] || 'search';
+    var name = parts[0] || 'browse';
+    if (name === 'search') name = 'browse';
     var arg = parts[1] ? decodeURIComponent(parts.slice(1).join('/')) : '';
-    var root = name === 'item' || name === 'type' ? (name === 'type' ? 'browse' : (window.__lastRoot || 'search')) : name;
+    var root = name === 'item' || name === 'type' ? (name === 'type' ? 'browse' : (window.__lastRoot || 'browse')) : name;
     if (name !== 'item') window.__lastRoot = root;
 
-    if (name === 'search') viewSearch(arg);
-    else if (name === 'browse') viewBrowse();
+    if (name === 'browse') viewBrowse(arg);
     else if (name === 'type') viewType(arg);
     else if (name === 'item') {
       var ip = arg.split('/');
       if (ip[1] === 'edit') viewEdit(parseInt(ip[0], 10)); else viewItem(parseInt(ip[0], 10));
     }
     else if (name === 'gaps') viewGaps(arg);
-    else viewSearch('');
+    else if (name === 'manage') viewManage(arg);
+    else viewBrowse('');
 
     Array.prototype.forEach.call(tabbar.querySelectorAll('a'), function (a) {
       a.classList.toggle('active', a.getAttribute('data-tab') === root);
     });
-    if (name !== 'search') window.scrollTo(0, 0);
+    window.scrollTo(0, 0);
   }
 
   window.addEventListener('hashchange', route);
@@ -842,7 +1373,7 @@
     var b = e.target.closest ? e.target.closest('[data-back]') : null;
     if (!b) return;
     if (window.history.length > 1) window.history.back();
-    else window.location.hash = '#/search';
+    else window.location.hash = '#/browse';
   });
 
   /* ---------- auth and boot ---------- */
