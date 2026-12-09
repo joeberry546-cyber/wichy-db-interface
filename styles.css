@@ -64,6 +64,9 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 40;
 }
 
 .app-header img { width: 34px; height: 34px; border-radius: 8px; }
@@ -411,3 +414,29 @@ label.check input { width: 22px; height: 22px; }
 .alias-row .btn-remove { grid-column: 1 / -1; justify-self: start; background: transparent; color: var(--danger); border: 1px solid var(--danger); padding: 6px 12px; }
 .edit-actions { margin-top: 8px; }
 .edit-actions .btn-quiet { width: 100%; margin-top: 8px; }
+
+/* ---------- links ---------- */
+.linked-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.btn-small {
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--pine);
+  border: 1px solid var(--pine);
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+.row-wrap { position: relative; }
+.row-wrap .btn-unlink {
+  position: absolute;
+  right: 10px;
+  bottom: 18px;
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  font-size: 0.78rem;
+}
+.lp-hit { width: 100%; text-align: left; font: inherit; cursor: pointer; }
+.lp-hit:disabled { opacity: 0.55; cursor: default; }
+.chosen { margin: 12px 0 0; }

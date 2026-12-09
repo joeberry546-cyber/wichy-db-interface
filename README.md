@@ -20,14 +20,14 @@ Copy the files to the git repo, push, and let Netlify deploy from GitHub (blank 
 2. Browse, search, queries and gap checks, read-only (done; Gaps tab included)
 3. Editing: edit an item, add and remove links (in progress)
    - Edit existing items: built, needs testing. Edit page at `#/item/ID/edit` (name, scientific name, description, text origin, source, type-specific details, aliases). Nothing saves until Save is pressed; Cancel asks before discarding changes.
-   - Add and remove links: not started
+   - Add and remove links: built, needs testing. On an item page, "+ Add link" opens a panel: pick the relationship, search for the item (name or alias), optionally pick a source. Each link has a Remove button that asks first. To change a link, remove it and add it again. The same pair can't be linked the same way twice, in either direction.
 4. Add-item and add-type forms
 5. Publish button (later)
 
 The full plan is in the project doc `claude/site-architecture-plan.md`.
 
 ## Notes
-- The page draws behind the iPhone status bar (`apple-mobile-web-app-status-bar-style` is `black-translucent`) so the green header runs to the top edge with no fade. If the home-screen icon still shows a fade after deploying, delete the icon and add it again from Safari. Fallback if that fails: give `html` a pine background in `styles.css`.
+- The header is `position: sticky; top: 0` (same as the reference site). That is what keeps the iPhone status bar strip solid green with no fade. Fallback if a fade comes back: give `html` a pine background in `styles.css`.
 - Editing never changes an item's slug, even if the name changes. Festival dates are still view-only.
 - Changing the source is how an entry stops being a "Claude draft". Adding a brand-new source from the editor comes later.
 - Every table needs `grant select, insert, update, delete ... to authenticated` as well as an owner-only policy, or requests fail with a permission error.

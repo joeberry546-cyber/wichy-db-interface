@@ -80,17 +80,18 @@
     var r = await Promise.all([
       fetchAll('types', 'id'), fetchAll('relations', 'id'), fetchAll('sources', 'id'),
       fetchAll('items', 'id'), fetchAll('aliases', 'id'), fetchAll('links', 'id'),
-      fetchAll('festival_dates', 'item_id')
+      fetchAll('festival_dates', 'item_id'), fetchAll('type_relations', 'type_id')
     ]);
     var d = {
       types: r[0], relations: r[1], sources: r[2], items: r[3],
-      aliases: r[4], links: r[5], festivals: r[6],
+      aliases: r[4], links: r[5], festivals: r[6], typeRelations: r[7], allowedRel: {},
       typeById: {}, typeByKey: {}, relById: {}, sourceById: {}, itemById: {},
       aliasesByItem: {}, linksByItem: {}, festivalByItem: {}, itemsByType: {},
       draftSourceId: null
     };
     d.types.forEach(function (t) { d.typeById[t.id] = t; d.typeByKey[t.key] = t; d.itemsByType[t.id] = []; });
     d.relations.forEach(function (x) { d.relById[x.id] = x; });
+    d.typeRelations.forEach(function (tr) { d.allowedRel[tr.type_id + ':' + tr.relation_id] = true; });
     d.sources.forEach(function (s) {
       d.sourceById[s.id] = s;
       if (norm(s.title) === 'claude draft') d.draftSourceId = s.id;
@@ -187,7 +188,7 @@
       esc(sub || '') + '</span></a>';
   }
 
-  function groupedLinks(id, showEmpty) {
+  function groupedLinks(id, showEmpty, editable) {
     var rel = related(id);
     var html = '';
     S.types.forEach(function (t) {
@@ -201,9 +202,12 @@
         list.forEach(function (x) {
           var src = x.link.source_id && x.link.source_id !== S.draftSourceId && S.sourceById[x.link.source_id]
             ? ' · ' + esc(S.sourceById[x.link.source_id].title) : '';
-          html += '<a class="row" href="#/item/' + x.item.id + '">' +
+          var rowHtml = '<a class="row" href="#/item/' + x.item.id + '">' +
             '<span class="row-top"><span class="row-name">' + esc(x.item.name) + '</span>' + draftTag(x.link.source_id) + '</span>' +
             '<span class="row-sub">' + esc(x.label) + src + '</span></a>';
+          html += editable
+            ? '<div class="row-wrap">' + rowHtml + '<button type="button" class="btn-unlink" data-unlink="' + x.link.id + '">Remove</button></div>'
+            : rowHtml;
         });
       }
       html += '</section>';
@@ -340,7 +344,9 @@
         (src.author ? ' <span class="row-sub">by ' + esc(src.author) + '</span>' : '') + '</span></div>';
     }
     html += '</div>';
-    html += '<h3 class="list-title">Linked</h3>' + groupedLinks(it.id, true);
+    html += '<div class="linked-head"><h3 class="list-title">Linked</h3>' +
+      '<button type="button" class="btn-small" data-add-link>+ Add link</button></div>' +
+      '<div id="link-panel"></div>' + groupedLinks(it.id, true, true);
     viewEl.innerHTML = html;
   }
 
@@ -625,6 +631,184 @@
       if (JSON.stringify(collectEdit(form)) !== editSnapshot && !window.confirm('Discard your changes?')) return;
       finishEdit(parseInt(m[1], 10));
     }
+  });
+
+  /* ---------- adding and removing links ---------- */
+
+  var linkDraft = null;
+
+  function relAllowed(relId, typeId) {
+    if (!S.typeRelations.length) return true;
+    return !!S.allowedRel[typeId + ':' + relId];
+  }
+
+  function linkExists(aId, bId, relId) {
+    return (S.linksByItem[aId] || []).some(function (l) {
+      return l.relation_id === relId &&
+        ((l.from_id === aId && l.to_id === bId) || (l.from_id === bId && l.to_id === aId));
+    });
+  }
+
+  function currentItemId() {
+    var m = window.location.hash.match(/^#\/item\/(\d+)/);
+    return m ? parseInt(m[1], 10) : null;
+  }
+
+  function selectedRelation() {
+    var sel = document.getElementById('lp-rel');
+    if (!sel || !sel.value) return null;
+    var p = sel.value.split(':');
+    return { rel: S.relById[parseInt(p[0], 10)], dir: p[1] };
+  }
+
+  function openLinkPanel(id) {
+    var it = S.itemById[id];
+    var opts = '';
+    S.relations.forEach(function (r) {
+      if (!relAllowed(r.id, it.type_id)) return;
+      if (r.is_symmetric) {
+        opts += '<option value="' + r.id + ':f">' + esc(r.label) + '</option>';
+      } else {
+        opts += '<option value="' + r.id + ':f">' + esc(r.label) + '</option>' +
+          '<option value="' + r.id + ':r">' + esc(r.reverse_label) + '</option>';
+      }
+    });
+    if (!opts) { document.getElementById('link-panel').innerHTML = '<p class="none">No relationships are allowed for this type.</p>'; return; }
+    var srcOpts = '<option value="">(none)</option>';
+    S.sources.slice().sort(function (a, b) { return norm(a.title) < norm(b.title) ? -1 : 1; }).forEach(function (s) {
+      srcOpts += '<option value="' + s.id + '">' + esc(s.title) + '</option>';
+    });
+    linkDraft = { itemId: id, otherId: null };
+    document.getElementById('link-panel').innerHTML =
+      '<div class="card block">' +
+      '<p class="eyebrow">Add a link</p>' +
+      '<p class="muted"><strong>' + esc(it.name) + '</strong> is...</p>' +
+      '<label for="lp-rel">Relationship</label><select id="lp-rel">' + opts + '</select>' +
+      '<label for="lp-search">Linked item</label>' +
+      '<input type="search" id="lp-search" placeholder="Search by name or alias" autocomplete="off">' +
+      '<div id="lp-results"></div><div id="lp-chosen"></div>' +
+      '<label for="lp-source">Source (optional)</label><select id="lp-source">' + srcOpts + '</select>' +
+      '<p id="lp-error" class="error" role="alert" hidden></p>' +
+      '<div class="edit-actions"><button type="button" class="btn-primary" id="lp-add" disabled>Add link</button>' +
+      '<button type="button" class="btn-quiet" data-cancel-link>Cancel</button></div></div>';
+    document.getElementById('lp-search').focus();
+  }
+
+  function renderLinkResults() {
+    var box = document.getElementById('lp-results');
+    if (!box || !linkDraft) return;
+    var sr = selectedRelation();
+    var q = document.getElementById('lp-search').value;
+    if (!sr || !norm(q)) { box.innerHTML = ''; return; }
+    var hits = searchItems(q).filter(function (h) {
+      return h.item.id !== linkDraft.itemId && relAllowed(sr.rel.id, h.item.type_id);
+    }).slice(0, 8);
+    if (!hits.length) { box.innerHTML = '<p class="none">No matches</p>'; return; }
+    box.innerHTML = hits.map(function (h) {
+      var t = S.typeById[h.item.type_id];
+      var dup = linkExists(linkDraft.itemId, h.item.id, sr.rel.id);
+      return '<button type="button" class="row lp-hit" data-pick="' + h.item.id + '"' + (dup ? ' disabled' : '') + '>' +
+        '<span class="row-top"><span class="row-name">' + esc(h.item.name) + '</span>' +
+        '<span class="badge">' + esc(typeLabel(t)) + '</span></span>' +
+        '<span class="row-sub">' + (dup ? 'Already linked this way' : (h.alias ? 'Also called ' + esc(h.alias) : '')) + '</span></button>';
+    }).join('');
+  }
+
+  function showChosen() {
+    var chosen = document.getElementById('lp-chosen');
+    var add = document.getElementById('lp-add');
+    if (!linkDraft.otherId) { chosen.innerHTML = ''; add.disabled = true; return; }
+    var other = S.itemById[linkDraft.otherId];
+    chosen.innerHTML = '<p class="chosen">Linking to <strong>' + esc(other.name) + '</strong> (' + esc(typeLabel(S.typeById[other.type_id])) +
+      ') <button type="button" class="btn-small" data-change-pick>Change</button></p>';
+    add.disabled = false;
+  }
+
+  async function addLink(id) {
+    var errEl = document.getElementById('lp-error');
+    var btn = document.getElementById('lp-add');
+    function fail(msg) { errEl.textContent = msg; errEl.hidden = false; btn.disabled = false; btn.textContent = 'Add link'; }
+    errEl.hidden = true;
+    var sr = selectedRelation();
+    if (!sr || !linkDraft || !linkDraft.otherId) { fail('Choose an item to link to.'); return; }
+    if (linkExists(id, linkDraft.otherId, sr.rel.id)) { fail('Those two are already linked that way.'); return; }
+    btn.disabled = true;
+    btn.textContent = 'Adding...';
+    var src = document.getElementById('lp-source').value;
+    var res = await client.from('links').insert({
+      from_id: sr.dir === 'f' ? id : linkDraft.otherId,
+      to_id: sr.dir === 'f' ? linkDraft.otherId : id,
+      relation_id: sr.rel.id,
+      source_id: src ? parseInt(src, 10) : null
+    }).select().single();
+    if (res.error) {
+      fail(res.error.code === '23505' ? 'Those two are already linked that way.' : 'Could not add the link. ' + res.error.message);
+      return;
+    }
+    var l = res.data;
+    S.links.push(l);
+    (S.linksByItem[l.from_id] = S.linksByItem[l.from_id] || []).push(l);
+    (S.linksByItem[l.to_id] = S.linksByItem[l.to_id] || []).push(l);
+    linkDraft = null;
+    window.__flash = 'Link added.';
+    viewItem(id);
+  }
+
+  async function removeLink(linkId, id) {
+    var l = S.links.filter(function (x) { return x.id === linkId; })[0];
+    if (!l) return;
+    var it = S.itemById[id];
+    var other = S.itemById[l.from_id === id ? l.to_id : l.from_id];
+    if (!window.confirm('Remove the link between "' + it.name + '" and "' + other.name + '"?')) return;
+    var res = await client.from('links').delete().eq('id', linkId).select();
+    if (res.error) { window.alert('Could not remove the link. ' + res.error.message); return; }
+    if (!res.data || !res.data.length) { window.alert('Nothing was removed. The link may already be gone; try Reload.'); return; }
+    S.links = S.links.filter(function (x) { return x.id !== linkId; });
+    [l.from_id, l.to_id].forEach(function (k) {
+      S.linksByItem[k] = (S.linksByItem[k] || []).filter(function (x) { return x.id !== linkId; });
+    });
+    window.__flash = 'Link removed.';
+    viewItem(id);
+  }
+
+  viewEl.addEventListener('input', function (e) {
+    if (e.target.id === 'lp-search') renderLinkResults();
+  });
+
+  viewEl.addEventListener('change', function (e) {
+    if (e.target.id !== 'lp-rel' || !linkDraft) return;
+    var sr = selectedRelation();
+    if (linkDraft.otherId && sr && !relAllowed(sr.rel.id, S.itemById[linkDraft.otherId].type_id)) {
+      linkDraft.otherId = null;
+      showChosen();
+    }
+    renderLinkResults();
+  });
+
+  viewEl.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t.closest) return;
+    var id = currentItemId();
+    if (!id) return;
+    if (t.closest('[data-add-link]')) { openLinkPanel(id); return; }
+    if (t.closest('[data-cancel-link]')) { linkDraft = null; document.getElementById('link-panel').innerHTML = ''; return; }
+    var pick = t.closest('[data-pick]');
+    if (pick && linkDraft) {
+      linkDraft.otherId = parseInt(pick.getAttribute('data-pick'), 10);
+      document.getElementById('lp-results').innerHTML = '';
+      document.getElementById('lp-search').value = '';
+      showChosen();
+      return;
+    }
+    if (t.closest('[data-change-pick]') && linkDraft) {
+      linkDraft.otherId = null;
+      showChosen();
+      document.getElementById('lp-search').focus();
+      return;
+    }
+    if (t.closest('#lp-add')) { addLink(id); return; }
+    var un = t.closest('[data-unlink]');
+    if (un) removeLink(parseInt(un.getAttribute('data-unlink'), 10), id);
   });
 
   function route() {
