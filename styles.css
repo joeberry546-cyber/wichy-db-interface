@@ -398,6 +398,7 @@ span.row-sub { display: inline; margin-top: 0; }
 
 /* ---------- editing ---------- */
 input[type="text"],
+input[type="number"],
 select,
 textarea {
   width: 100%;
@@ -410,7 +411,7 @@ textarea {
   color: var(--ink);
 }
 textarea { resize: vertical; line-height: 1.5; }
-select:focus, textarea:focus, input[type="text"]:focus { outline: 2px solid var(--lilac-deep); outline-offset: 1px; }
+select:focus, textarea:focus, input[type="text"]:focus, input[type="number"]:focus { outline: 2px solid var(--lilac-deep); outline-offset: 1px; }
 
 .btn-edit {
   float: right;
@@ -755,3 +756,30 @@ label.theme-option:has(input:checked) { border-color: var(--pine); }
 @media (max-width: 360px) {
   .app-header img { display: none; }
 }
+
+/* ---------- notes ---------- */
+.note {
+  background: var(--surface);
+  border: 1px solid var(--ivory-dim);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.note h4 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1.2rem; color: var(--pine); }
+.note .desc { margin: 6px 0 8px; }
+.btn-note-edit { flex: none; width: 38px; height: 34px; padding: 0; background: transparent; color: var(--pine); border: 1px solid var(--moss-soft); font-size: 1.1rem; line-height: 1; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { padding: 6px 12px; border-radius: 999px; background: transparent; color: var(--pine); border: 1px solid var(--moss-soft); font-size: 0.85rem; }
+#note-form { margin-bottom: 12px; }
+
+/* ---------- review ---------- */
+label[for="rv-source"] { margin-top: 0; }
+.rv-source { margin-bottom: 4px; }
+
+/* festival date and duplicate-name warning */
+.date-row { display: flex; flex-wrap: wrap; column-gap: 20px; }
+.date-row .month-day { flex: 1 1 220px; min-width: 0; border: 0; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 6em; gap: 8px; }
+.month-day legend { font-size: 0.85rem; font-weight: 500; color: var(--ink-soft); padding: 0; margin-bottom: 4px; }
+.month-day select, .month-day input { min-width: 0; width: 100%; }
+.dup-strong { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); }
