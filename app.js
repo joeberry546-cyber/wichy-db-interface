@@ -217,7 +217,7 @@
 
   /* ---------- views ---------- */
 
-  function viewBrowse(initial) {
+  function viewBrowse(initial, el) {
     var html = flashHtml() +
       '<div class="searchbar"><input id="q" type="search" placeholder="Search by name or alias" ' +
       'autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search"></div>' +
@@ -229,12 +229,14 @@
     });
     html += '<p class="muted">Search by name or alias. Searching an intention shows everything linked to it. ' +
       S.items.length + ' items in the database.</p></div>';
-    viewEl.innerHTML = html;
+    el.innerHTML = html;
     var input = document.getElementById('q');
     input.value = initial || '';
     input.addEventListener('input', function () {
       runSearch(input.value);
-      window.history.replaceState(null, '', '#/browse/' + encodeURIComponent(input.value));
+      listHash = '#/browse/' + encodeURIComponent(input.value);
+      // Leave the address alone while an item is open beside the list.
+      if (/^(#\/?(browse|search)(\/|$)|$)/.test(window.location.hash)) window.history.replaceState(null, '', listHash);
     });
     runSearch(input.value);
   }
@@ -267,9 +269,9 @@
     box.innerHTML = html;
   }
 
-  function viewType(key) {
+  function viewType(key, el) {
     var t = S.typeByKey[key];
-    if (!t) { viewEl.innerHTML = '<p class="muted">That type was not found.</p>'; return; }
+    if (!t) { el.innerHTML = '<p class="muted">That type was not found.</p>'; return; }
     var list = S.itemsByType[t.id];
     var html = '<a class="back" href="#/browse">‹ Browse</a>' +
       '<div class="linked-head"><h2 class="page-title">' + esc(typePlural(t)) + ' <span class="count">' + list.length + '</span></h2>' +
@@ -280,7 +282,7 @@
       var sub = [it.scientific_name, n + (n === 1 ? ' link' : ' links')].filter(Boolean).join(' · ');
       html += itemRow(it, sub, false);
     });
-    viewEl.innerHTML = html;
+    el.innerHTML = html;
   }
 
   function fmtFestival(f) {
@@ -368,7 +370,7 @@
     ];
   }
 
-  function viewGaps(key) {
+  function viewGaps(key, el) {
     var checks = gapChecks();
     if (!key) {
       var html = '<h2 class="page-title">Gaps</h2>';
@@ -378,11 +380,11 @@
           '<span class="row-sub">' + esc(c.note) + '</span></a>';
       });
       if (!S.draftSourceId) html += '<p class="muted">No source titled "Claude draft" was found.</p>';
-      viewEl.innerHTML = html;
+      el.innerHTML = html;
       return;
     }
     var check = checks.filter(function (c) { return c.key === key; })[0];
-    if (!check) { viewEl.innerHTML = '<p class="muted">That check was not found.</p>'; return; }
+    if (!check) { el.innerHTML = '<p class="muted">That check was not found.</p>'; return; }
     var out = '<a class="back" href="#/gaps">‹ Gaps</a><h2 class="page-title">' + esc(check.title) +
       ' <span class="count">' + check.items.length + '</span></h2><p class="muted">' + esc(check.note) + '</p>';
     if (key === 'draft' && S.draftSourceId) {
@@ -391,7 +393,7 @@
     }
     if (!check.items.length) out += '<p class="none">Nothing here. All clear.</p>';
     check.items.forEach(function (it) { out += itemRow(it, '', true); });
-    viewEl.innerHTML = out;
+    el.innerHTML = out;
   }
 
   /* ---------- routing ---------- */
@@ -451,22 +453,25 @@
   }
 
   function detailFieldsHtml(it, t) {
-    return (t.fields || []).map(function (f) { return detailControl(f, it.details[f.name]); }).join('');
+    return (t.fields || []).map(function (f) {
+      var c = detailControl(f, it.details[f.name]);
+      return '<div class="f' + (c.indexOf('<textarea') > -1 || c.indexOf('<fieldset') > -1 ? ' full' : '') + '">' + c + '</div>';
+    }).join('');
   }
 
   function itemFieldsHtml(it, t, withSlug) {
-    var html = '<label for="e-name">Name</label><input type="text" id="e-name" value="' + esc(it.name) + '" required>';
+    var html = '<div class="fields"><div class="f"><label for="e-name">Name</label><input type="text" id="e-name" value="' + esc(it.name) + '" required></div>';
     if (withSlug) {
-      html += '<label for="e-slug">Slug</label><input type="text" id="e-slug" autocapitalize="off" value="">' +
-        '<p class="hint">Used in the web address. Lowercase letters, numbers and hyphens, filled in from the name. Must be unique within the type.</p>';
+      html += '<div class="f"><label for="e-slug">Slug</label><input type="text" id="e-slug" autocapitalize="off" value="">' +
+        '<p class="hint">Used in the web address. Lowercase letters, numbers and hyphens, filled in from the name. Must be unique within the type.</p></div>';
     }
-    html += '<label for="e-sci">Scientific name</label><input type="text" id="e-sci" value="' + esc(it.scientific_name) + '">' +
-      '<label for="e-desc">Description</label><textarea id="e-desc" rows="7">' + esc(it.description) + '</textarea>' +
-      '<label for="e-origin">Text origin</label><select id="e-origin">' +
+    html += '<div class="f"><label for="e-sci">Scientific name</label><input type="text" id="e-sci" value="' + esc(it.scientific_name) + '"></div>' +
+      '<div class="f full"><label for="e-desc">Description</label><textarea id="e-desc" rows="7">' + esc(it.description) + '</textarea></div>' +
+      '<div class="f"><label for="e-origin">Text origin</label><select id="e-origin">' +
       '<option value="">(not set)</option>' +
       '<option value="own"' + (it.text_origin === 'own' ? ' selected' : '') + '>In my own words</option>' +
-      '<option value="cited"' + (it.text_origin === 'cited' ? ' selected' : '') + '>Cited text</option></select>' +
-      '<label for="e-source">Source</label><select id="e-source"><option value="">(none)</option>';
+      '<option value="cited"' + (it.text_origin === 'cited' ? ' selected' : '') + '>Cited text</option></select></div>' +
+      '<div class="f"><label for="e-source">Source</label><select id="e-source"><option value="">(none)</option>';
     S.sources.slice().sort(function (a, b) { return norm(a.title) < norm(b.title) ? -1 : 1; }).forEach(function (src) {
       html += '<option value="' + src.id + '"' + (src.id === it.source_id ? ' selected' : '') + '>' + esc(src.title) + '</option>';
     });
@@ -474,7 +479,8 @@
     if (it.source_id && it.source_id === S.draftSourceId) {
       html += '<p class="hint">This entry is still marked as a Claude draft. Choose a different source when it becomes yours.</p>';
     }
-    html += '<div id="detail-fields">' + detailFieldsHtml(it, t) + '</div>';
+    html += '</div>';
+    html += '<div id="detail-fields">' + detailFieldsHtml(it, t) + '</div></div>';
     html += '<h3 class="list-title">Aliases</h3><div id="alias-list">';
     (S.aliasesByItem[it.id] || []).slice().sort(byName).forEach(function (a) { html += aliasRow(a); });
     html += '</div><button type="button" class="btn-quiet" data-add-alias>+ Add alias</button>';
@@ -539,7 +545,7 @@
     var it = S.itemById[id];
     var errEl = document.getElementById('edit-error');
     var btn = document.getElementById('save-button');
-    function fail(msg) { errEl.textContent = msg; errEl.hidden = false; btn.disabled = false; btn.textContent = 'Save'; }
+    function fail(msg) { errEl.textContent = msg; errEl.hidden = false; btn.disabled = false; btn.textContent = 'Save'; if (wide.matches) errEl.scrollIntoView({ block: 'center' }); }
     errEl.hidden = true;
     var c = collectEdit(form);
     if (!c.name) { fail('The name cannot be empty.'); document.getElementById('e-name').focus(); return; }
@@ -761,6 +767,7 @@
     linkDraft = null;
     window.__flash = 'Link added.';
     viewItem(id);
+    renderSide();
   }
 
   async function removeLink(linkId, id) {
@@ -778,6 +785,7 @@
     });
     window.__flash = 'Link removed.';
     viewItem(id);
+    renderSide();
   }
 
   viewEl.addEventListener('input', function (e) {
@@ -908,6 +916,7 @@
     });
     window.__flash = 'Link updated.';
     viewItem(id);
+    renderSide();
   }
 
   /* ---------- manage: shared helpers ---------- */
@@ -931,6 +940,7 @@
     var b = form.querySelector('[type="submit"]');
     b.disabled = false;
     b.textContent = b.getAttribute('data-label');
+    if (wide.matches) el.scrollIntoView({ block: 'center' });
   }
 
   function formBusy(form, text) {
@@ -966,13 +976,17 @@
 
   /* ---------- manage: hub ---------- */
 
-  function viewManage(arg) {
+  function viewManageForm(arg) {
     var p = (arg || '').split('/');
     if (p[0] === 'new-item') return viewNewItem(p[1]);
     if (p[0] === 'new-source') return viewSourceForm(null);
     if (p[0] === 'source' && p[1]) return viewSourceForm(parseInt(p[1], 10));
     if (p[0] === 'new-type') return viewTypeForm(null);
     if (p[0] === 'type' && p[1]) return viewTypeForm(parseInt(p[1], 10));
+    viewManageHub(viewEl);
+  }
+
+  function viewManageHub(el) {
     var html = flashHtml() + '<h2 class="page-title">Manage</h2>' +
       '<a class="row" href="#/manage/new-item"><span class="row-top"><span class="row-name">+ Add an item</span></span><span class="row-sub">A herb, crystal, intention or anything else</span></a>' +
       '<a class="row" href="#/manage/new-source"><span class="row-top"><span class="row-name">+ Add a source</span></span><span class="row-sub">A book, site or other place an entry comes from</span></a>' +
@@ -988,7 +1002,7 @@
       html += '<a class="row" href="#/manage/type/' + t.id + '"><span class="row-top"><span class="row-name">' + esc(typeLabel(t)) + '</span></span>' +
         '<span class="row-sub">' + S.itemsByType[t.id].length + ' items · ' + (t.fields || []).length + ' fields</span></a>';
     });
-    viewEl.innerHTML = html;
+    el.innerHTML = html;
   }
 
   /* ---------- manage: add an item ---------- */
@@ -1081,8 +1095,8 @@
     var html = '<a class="back" href="#/manage">‹ Manage</a>' +
       '<form id="source-form" class="card block" novalidate' + (id ? ' data-id="' + id + '"' : '') + '>' +
       '<p class="eyebrow">' + (id ? 'Edit source' : 'New source') + '</p>' +
-      '<label for="s-title">Title</label><input type="text" id="s-title" value="' + esc(s.title) + '" required>' +
-      '<label for="s-author">Author (optional)</label><input type="text" id="s-author" value="' + esc(s.author) + '">' +
+      '<div class="fields"><div class="f"><label for="s-title">Title</label><input type="text" id="s-title" value="' + esc(s.title) + '" required></div>' +
+      '<div class="f"><label for="s-author">Author (optional)</label><input type="text" id="s-author" value="' + esc(s.author) + '"></div></div>' +
       '<label for="s-url">Web address (optional)</label><input type="url" id="s-url" inputmode="url" autocapitalize="off" value="' + esc(s.url) + '">' +
       '<label for="s-notes">Notes (optional)</label><textarea id="s-notes" rows="4">' + esc(s.notes) + '</textarea>';
     if (id && norm(s.title) === 'claude draft') {
@@ -1169,11 +1183,11 @@
     var html = '<a class="back" href="#/manage">‹ Manage</a>' +
       '<form id="type-form" class="card block" novalidate' + (id ? ' data-id="' + id + '"' : '') + '>' +
       '<p class="eyebrow">' + (id ? 'Edit type' : 'New type') + '</p>' +
-      '<label for="t-name">Name (singular)</label><input type="text" id="t-name" value="' + esc(t.name) + '" required>' +
-      '<label for="t-plural">Plural</label><input type="text" id="t-plural" value="' + esc(t.plural) + '" required>' +
-      '<label for="t-symbol">Symbol (optional)</label><input type="text" id="t-symbol" value="' + esc(t.symbol) + '">' +
-      '<label for="t-key">Key</label><input type="text" id="t-key" autocapitalize="off" value="' + esc(t.key) + '"' + (id ? ' readonly' : '') + '>' +
-      '<p class="hint">' + (id ? 'The key can\'t be changed after a type is created.' : 'Lowercase letters, numbers and underscores. Filled in from the name; it can\'t be changed later.') + '</p>' +
+      '<div class="fields"><div class="f"><label for="t-name">Name (singular)</label><input type="text" id="t-name" value="' + esc(t.name) + '" required></div>' +
+      '<div class="f"><label for="t-plural">Plural</label><input type="text" id="t-plural" value="' + esc(t.plural) + '" required></div>' +
+      '<div class="f"><label for="t-symbol">Symbol (optional)</label><input type="text" id="t-symbol" value="' + esc(t.symbol) + '"></div>' +
+      '<div class="f"><label for="t-key">Key</label><input type="text" id="t-key" autocapitalize="off" value="' + esc(t.key) + '"' + (id ? ' readonly' : '') + '>' +
+      '<p class="hint">' + (id ? 'The key can\'t be changed after a type is created.' : 'Lowercase letters, numbers and underscores. Filled in from the name; it can\'t be changed later.') + '</p></div></div>' +
       '<h3 class="list-title">Fields</h3>' +
       '<p class="hint">Extra details every item of this type can have. Existing field names can\'t be renamed. Removing a field hides it from forms, but values already saved on items stay in the database.</p>' +
       '<div id="field-list">';
@@ -1341,31 +1355,155 @@
     }
   });
 
-  function route() {
-    if (!S) return;
-    var h = window.location.hash || '#/browse';
-    var parts = h.replace(/^#\/?/, '').split('/');
+  /* ---------- themes ---------- */
+
+  var THEME_KEY = 'editor-theme';
+  var THEMES = [
+    ['', 'Herbarium', 'Ivory pages, pine green and gold.', ['#F4EEDD', '#FFFFFF', '#1F3B2C', '#7C8A5C', '#B7A3C7', '#B8912F']],
+    ['dark-academia', 'Dark academia', 'Espresso and leather with parchment, brass and oxblood.', ['#1E1814', '#2A211B', '#7A2F36', '#C9A24E', '#3E8A86', '#E6D8BE']],
+    ['dark-forest', 'Dark forest', 'Deep greens with soft blush and muted gold.', ['#121A13', '#0F2A1F', '#3F4F3A', '#C48A8F', '#B08A4E', '#E8E0D6']],
+    ['midnight-magic', 'Midnight magic', 'Moonlit blues with lavender, pale glow green and warm gold.', ['#071742', '#142D4D', '#25468D', '#C9A2D5', '#B4E4B7', '#D5A25E']],
+    ['rose-court', 'Rose Court', 'Satin pinks and pastels with deep rose and gold.', ['#FBEAEE', '#F3C3CF', '#E4D6F2', '#D3E5F5', '#B8924A', '#96365A']]
+  ];
+
+  function currentTheme() { return document.documentElement.getAttribute('data-theme') || ''; }
+
+  function syncThemeColor() {
+    var c = getComputedStyle(document.documentElement).getPropertyValue('--header-bg').trim();
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && c) meta.setAttribute('content', c);
+  }
+
+  function viewSettings() {
+    var cur = currentTheme();
+    var html = '<a class="back" href="' + esc(listHash) + '">‹ Back</a><h2 class="page-title" id="theme-head">Theme</h2>' +
+      '<p class="muted">Colors only. Your choice is saved on this device.</p>' +
+      '<div class="theme-options" role="radiogroup" aria-labelledby="theme-head">';
+    THEMES.forEach(function (t) {
+      html += '<label class="theme-option"><input type="radio" name="theme" value="' + t[0] + '"' + (t[0] === cur ? ' checked' : '') + '>' +
+        '<span class="theme-text"><strong>' + t[1] + '</strong><span class="row-sub">' + t[2] + '</span>' +
+        '<span class="swatches" aria-hidden="true">' + t[3].map(function (c) { return '<span style="background:' + c + '"></span>'; }).join('') +
+        '</span></span></label>';
+    });
+    viewEl.innerHTML = html + '</div><p class="muted" role="status" id="theme-note"></p>';
+  }
+
+  viewEl.addEventListener('change', function (e) {
+    var r = e.target;
+    if (r.name !== 'theme') return;
+    if (r.value) document.documentElement.setAttribute('data-theme', r.value);
+    else document.documentElement.removeAttribute('data-theme');
+    syncThemeColor();
+    var name = THEMES.filter(function (t) { return t[0] === r.value; })[0][1];
+    var note = document.getElementById('theme-note');
+    try { window.localStorage.setItem(THEME_KEY, r.value); note.textContent = name + ' is on. Saved on this device.'; }
+    catch (err) { note.textContent = name + ' is on for now, but this browser would not save it.'; }
+  });
+
+  /* ---------- routing ---------- */
+
+  // At this width the list sits beside the item or form. Keep in step with styles.css.
+  var wide = window.matchMedia('(min-width: 900px)');
+  var sideEl = document.getElementById('side');
+  var listHash = '#/browse';   // the last list shown: browse, a type, a gap check or Manage
+  var sideShown = '';
+
+  function parseHash(h) {
+    var parts = (h || '#/browse').replace(/^#\/?/, '').split('/');
     var name = parts[0] || 'browse';
     if (name === 'search') name = 'browse';
     var arg = parts[1] ? decodeURIComponent(parts.slice(1).join('/')) : '';
-    var root = name === 'item' || name === 'type' ? (name === 'type' ? 'browse' : (window.__lastRoot || 'browse')) : name;
-    if (name !== 'item') window.__lastRoot = root;
+    if (['browse', 'type', 'item', 'gaps', 'manage', 'settings'].indexOf(name) < 0) { name = 'browse'; arg = ''; }
+    var kind = name === 'settings' ? 'full' : (name === 'item' || (name === 'manage' && arg) ? 'detail' : 'list');
+    return { name: name, arg: arg, kind: kind };
+  }
 
-    if (name === 'browse') viewBrowse(arg);
-    else if (name === 'type') viewType(arg);
+  function renderList(r, el) {
+    if (r.name === 'type') viewType(r.arg, el);
+    else if (r.name === 'gaps') viewGaps(r.arg, el);
+    else if (r.name === 'manage') viewManageHub(el);
+    else viewBrowse(r.arg, el);
+  }
+
+  function clearSide() { sideEl.innerHTML = ''; sideShown = ''; }
+
+  function renderSide() {
+    var r = parseHash(window.location.hash);
+    if (!S || !wide.matches || r.kind === 'full') return;
+    var h = listHash;
+    var open = r.name === 'item' ? S.itemById[parseInt(r.arg, 10)] : null;
+    // A new item opened from the Manage forms is listed with the rest of its type.
+    if (open && parseHash(h).name === 'manage') h = '#/type/' + encodeURIComponent(S.typeById[open.type_id].key);
+    var top = h === sideShown ? sideEl.scrollTop : 0;
+    renderList(parseHash(h), sideEl);
+    sideShown = h;
+    sideEl.scrollTop = top;
+    var href = open ? '#/item/' + open.id : (r.kind === 'detail' ? window.location.hash : '');
+    if (href) {
+      Array.prototype.forEach.call(sideEl.querySelectorAll('a.row'), function (a) {
+        if (a.getAttribute('href') === href) { a.classList.add('current'); a.setAttribute('aria-current', 'true'); }
+      });
+    }
+  }
+
+  function route() {
+    if (!S) return;
+    var r = parseHash(window.location.hash);
+    var name = r.name, arg = r.arg;
+    var root = name === 'item' || name === 'type' ? (name === 'type' ? 'browse' : (window.__lastRoot || 'browse')) : name;
+    if (name !== 'item' && name !== 'settings') window.__lastRoot = root;
+    if (r.kind === 'list') listHash = window.location.hash || '#/browse';
+
+    var split = wide.matches && r.kind !== 'full';
+    appView.classList.toggle('split', split);
+    if (!split) clearSide();
+
+    if (name === 'settings') viewSettings();
     else if (name === 'item') {
       var ip = arg.split('/');
       if (ip[1] === 'edit') viewEdit(parseInt(ip[0], 10)); else viewItem(parseInt(ip[0], 10));
     }
-    else if (name === 'gaps') viewGaps(arg);
-    else if (name === 'manage') viewManage(arg);
-    else viewBrowse('');
+    else if (r.kind === 'detail') viewManageForm(arg);
+    else if (split) viewEl.innerHTML = flashHtml() + '<p class="placeholder">Pick something from the list to see it here.</p>';
+    else renderList(r, viewEl);
+    renderSide();
 
-    Array.prototype.forEach.call(tabbar.querySelectorAll('a'), function (a) {
+    Array.prototype.forEach.call(tabbar.querySelectorAll('a[data-tab]'), function (a) {
       a.classList.toggle('active', a.getAttribute('data-tab') === root);
     });
     window.scrollTo(0, 0);
   }
+
+  /* ---------- unsaved changes ---------- */
+
+  function isDirty() {
+    var f = document.getElementById('edit-form');
+    if (f) return JSON.stringify(collectEdit(f)) !== editSnapshot;
+    f = viewEl.querySelector('#item-new-form, #source-form, #type-form');
+    return !!f && formSnap !== null && formState(f) !== formSnap;
+  }
+
+  // With the list and buttons always on screen it is easy to click away from a half-filled form, so ask first.
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest ? e.target.closest('a[href^="#/"]') : null;
+    if (!link || link.getAttribute('href') === window.location.hash || !S) return;
+    if (isDirty() && !window.confirm('Discard your changes?')) e.preventDefault();
+  }, true);
+
+  // Crossing the width breakpoint redraws the page, but never over unsaved typing.
+  function onWidthChange() {
+    if (!S) return;
+    if (!isDirty()) { route(); return; }
+    appView.classList.toggle('split', wide.matches);
+    if (wide.matches) renderSide(); else clearSide();
+  }
+  if (wide.addEventListener) wide.addEventListener('change', onWidthChange); else wide.addListener(onWidthChange);
+
+  // The side list sticks just under the header and tabs, whatever height they are.
+  var topbar = document.querySelector('.topbar');
+  function measureTopbar() { document.documentElement.style.setProperty('--topbar-h', topbar.offsetHeight + 'px'); }
+  if (window.ResizeObserver) new ResizeObserver(measureTopbar).observe(topbar); else measureTopbar();
+  syncThemeColor();
 
   window.addEventListener('hashchange', route);
 
@@ -1379,6 +1517,8 @@
   /* ---------- auth and boot ---------- */
 
   function showLogin() {
+    clearSide();
+    viewEl.innerHTML = '';
     appView.hidden = true;
     tabbar.hidden = true;
     headerActions.hidden = true;
@@ -1393,6 +1533,8 @@
   }
 
   async function start() {
+    clearSide();
+    appView.classList.remove('split');
     viewEl.innerHTML = '<p class="muted">Loading your database...</p>';
     try {
       S = await loadData();
@@ -1436,7 +1578,10 @@
   });
 
   document.getElementById('logout-button').addEventListener('click', function () { client.auth.signOut(); });
-  document.getElementById('reload-button').addEventListener('click', function () { start(); });
+  document.getElementById('reload-button').addEventListener('click', function () {
+    if (isDirty() && !window.confirm('Discard your changes?')) return;
+    start();
+  });
 
   client.auth.onAuthStateChange(function (event, session) { onSession(session); });
   client.auth.getSession().then(function (res) { onSession(res.data.session); });

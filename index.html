@@ -9,17 +9,40 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
+<script>
+/* Apply the saved theme before the page draws, so there is no flash of the wrong colors. */
+try {
+  var t = localStorage.getItem('editor-theme');
+  if (['dark-academia', 'dark-forest', 'midnight-magic', 'rose-court'].indexOf(t) > -1) {
+    document.documentElement.setAttribute('data-theme', t);
+  }
+} catch (e) {}
+</script>
 </head>
 <body>
 <div class="app-shell">
+  <div class="topbar">
   <header class="app-header">
     <img src="favicon.svg" alt="" width="34" height="34">
     <h1>Correspondence Database Interface</h1>
     <div id="header-actions" class="header-actions" hidden>
       <button id="reload-button" class="btn-header" type="button" aria-label="Reload data">Reload</button>
       <button id="logout-button" class="btn-header" type="button">Sign out</button>
+      <a class="btn-header btn-gear" href="#/settings" aria-label="Settings" title="Settings">&#9881;&#xFE0E;</a>
     </div>
   </header>
+
+  <nav id="tabbar" class="tabbar" aria-label="Main" hidden>
+    <a href="#/browse" data-tab="browse"><span class="glyph" aria-hidden="true">❖</span>Browse</a>
+    <a href="#/gaps" data-tab="gaps"><span class="glyph" aria-hidden="true">◈</span>Gaps</a>
+    <a href="#/manage" data-tab="manage"><span class="glyph" aria-hidden="true">✚</span>Manage</a>
+    <div class="tabbar-actions">
+      <a href="#/manage/new-item">+ Add item</a>
+      <a href="#/manage/new-source">+ Add source</a>
+      <a href="#/manage/new-type">+ Add type</a>
+    </div>
+  </nav>
+  </div>
 
   <main>
     <section id="login-view" class="card" hidden>
@@ -36,17 +59,13 @@
     </section>
 
     <div id="app-view" hidden>
+      <aside id="side" aria-label="List"></aside>
       <div id="view"></div>
     </div>
 
     <p id="boot-error" class="error" role="alert" hidden></p>
   </main>
 
-  <nav id="tabbar" class="tabbar" aria-label="Main" hidden>
-    <a href="#/browse" data-tab="browse"><span class="glyph" aria-hidden="true">❖</span>Browse</a>
-    <a href="#/gaps" data-tab="gaps"><span class="glyph" aria-hidden="true">◈</span>Gaps</a>
-    <a href="#/manage" data-tab="manage"><span class="glyph" aria-hidden="true">✚</span>Manage</a>
-  </nav>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

@@ -3,11 +3,25 @@
 Alyssa's private editor for the correspondence database (Supabase). Plain HTML, CSS and JS, mobile-first, no build step.
 
 ## Files
-- `index.html` — the page shell: header, login form, and the bottom tab bar (Browse, Gaps, Manage).
-- `app.js` — all the editor's logic: sign-in, loading the data once after login, search, browse, item pages, gap checks, editing, and the Manage forms.
+- `index.html` — the page shell: header, login form, and the tab bar (Browse, Gaps, Manage; along the bottom on phones, under the header with the add buttons on wide screens).
+- `app.js` — all the editor's logic: sign-in, loading the data once after login, search, browse, item pages, gap checks, editing, the Manage forms, the wide-screen side list, and the theme settings.
 - `config.js` — Supabase project URL and publishable key. Never put the secret or service_role key here.
-- `styles.css` — the editor's look (pine, moss, ivory, rose, teal, gold, and lilac).
+- `styles.css` — the editor's look: the default Herbarium palette (pine, moss, ivory, rose, teal, gold, and lilac), the other themes, and the wide-screen layout.
 - `favicon.svg`, `apple-touch-icon.png` — tab and home-screen icons.
+
+## Layout
+Mobile-first. Windows 900px or wider (including an iPad in landscape) get the wide layout:
+- Tabs sit under the header, with **+ Add item**, **+ Add source** and **+ Add type** beside them.
+- The list (Browse, a type, a gap check or Manage) stays on the left while the item or form opens on the right.
+- Edit forms place shorter fields side by side, the description box is taller, and Save and Cancel stay pinned at the bottom.
+
+The 900px breakpoint is set in both `styles.css` and `app.js`; change them together.
+
+## Themes
+The gear button in the header opens Settings (`#/settings`), with Herbarium (default), Dark academia, Dark forest, Midnight magic and Rose Court. The choice is saved on the device (browser storage, key `editor-theme`). To add a theme: add an `html[data-theme="..."]` block in `styles.css`, an entry in `THEMES` in `app.js`, and its key in the early script in `index.html`.
+
+## Unsaved changes
+With unsaved typing in an item, source or type form, clicking a link in the editor or Reload asks before discarding it. The browser's Back button, closing or refreshing the tab, and Sign out do not ask.
 
 ## How it works
 Login uses Supabase Auth (email and password). Database access is limited by owner-only row level security policies on all eight tables, so only Alyssa's account can read or write. Public sign-ups are turned off in Supabase.
@@ -32,7 +46,7 @@ Copy the files to the git repo, push, and let Netlify deploy from GitHub (blank 
 The full plan is in the project doc `claude/site-architecture-plan.md`.
 
 ## Notes
-- The header is `position: sticky; top: 0` (same as the reference site). That is what keeps the iPhone status bar strip solid green with no fade. Fallback if a fade comes back: give `html` a pine background in `styles.css`.
+- The header and tab bar sit in a `.topbar` wrapper that is `position: sticky; top: 0` (the reference site's header is sticky the same way). That is what keeps the iPhone status bar strip solid green with no fade. Fallback if a fade comes back: give `html` a pine background in `styles.css`.
 - Editing never changes an item's slug, even if the name changes. Festival dates are still view-only.
 - Changing the source is how an entry stops being a "Claude draft". Adding a brand-new source from the editor comes later.
 - Every table needs `grant select, insert, update, delete ... to authenticated` as well as an owner-only policy, or requests fail with a permission error.
